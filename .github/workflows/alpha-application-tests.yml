@@ -35,7 +35,7 @@ jobs:
         run: npm run typecheck
 
       - name: Run unit and API tests
-        run: npm test
+        run: npm test -- --pool=forks --maxWorkers=1 --minWorkers=1
 
       - name: Build production application
         run: npm run build
