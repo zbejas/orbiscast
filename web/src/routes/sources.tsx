@@ -48,7 +48,7 @@ const EMPTY_FORM: SourceFormState = {
     name: '',
     playlistUrl: '',
     xmltvUrl: '',
-    refreshMinutes: '60',
+    refreshMinutes: '240',
     enabled: true,
 };
 
