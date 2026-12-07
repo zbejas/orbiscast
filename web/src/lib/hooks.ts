@@ -499,6 +499,27 @@ export function useSeekPlayback() {
     });
 }
 
+export function useChannelGroupVisibility(sourceId?: number) {
+    return useQuery({
+        queryKey: ['channel-group-visibility', sourceId ?? 'all'],
+        queryFn: () => api.channels.groupVisibility(sourceId),
+        staleTime: 5_000,
+    });
+}
+
+export function useSetChannelGroupVisibility() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ sourceId, group, visible }: { sourceId: number; group: string; visible: boolean }) =>
+            api.channels.setGroupVisibility(sourceId, group, visible),
+        onSuccess: () => {
+            client.invalidateQueries({ queryKey: qk.channelsAll });
+            client.invalidateQueries({ queryKey: qk.sources });
+            client.invalidateQueries({ queryKey: ['channel-group-visibility'] });
+        },
+    });
+}
+
 export function useSetChannelVisibility() {
     const client = useQueryClient();
     return useMutation({
