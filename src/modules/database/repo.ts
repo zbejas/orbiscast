@@ -4,6 +4,7 @@ import {
     channels,
     discordGuildSettings,
     iptvSources,
+    iptvGroupVisibility,
     mediaHistory,
     mediaLibraries,
     mediaQueueItems,
@@ -190,7 +191,7 @@ export function createSource(db: Db, input: SourceInput) {
             playlistUrl: input.playlistUrl,
             xmltvUrl: input.xmltvUrl ?? null,
             enabled: input.enabled ?? true,
-            refreshMinutes: input.refreshMinutes ?? 1440,
+            refreshMinutes: input.refreshMinutes ?? 240,
             createdAt: now,
             updatedAt: now,
         })
@@ -285,7 +286,7 @@ export function replaceSourceChannels(
                     groupTitle: channel.groupTitle ?? null,
                     streamUrl: channel.streamUrl,
                     country: channel.country ?? null,
-                    visible: false,
+                    visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), eq(iptvGroupVisibility.groupTitle, channel.groupTitle))).get()?.visible) : false,
                     lastSeenAt: syncToken,
                     createdAt: now,
                     updatedAt: now,
@@ -299,6 +300,7 @@ export function replaceSourceChannels(
                         groupTitle: channel.groupTitle ?? null,
                         streamUrl: channel.streamUrl,
                         country: channel.country ?? null,
+                        visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), eq(iptvGroupVisibility.groupTitle, channel.groupTitle))).get()?.visible) : false,
                         lastSeenAt: syncToken,
                         updatedAt: now,
                     },
@@ -499,6 +501,40 @@ export function listChannelGroups(db: Db, sourceId?: number): string[] {
         .orderBy(asc(channels.groupTitle))
         .all();
     return rows.map(row => row.group).filter((group): group is string => Boolean(group));
+}
+
+/**
+ * Lists current playlist groups with their saved visibility selection.
+ */
+export function listChannelGroupSettings(db: Db, sourceId?: number) {
+    const where = sourceId !== undefined ? eq(channels.sourceId, sourceId) : undefined;
+    const rows = db.selectDistinct({
+        sourceId: channels.sourceId,
+        sourceName: iptvSources.name,
+        group: channels.groupTitle,
+    }).from(channels).innerJoin(iptvSources, eq(channels.sourceId, iptvSources.id))
+      .where(where).orderBy(asc(iptvSources.name), asc(channels.groupTitle)).all();
+    return rows.filter(row => Boolean(row.group)).map(row => {
+        const saved = db.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility)
+            .where(and(eq(iptvGroupVisibility.sourceId, row.sourceId), eq(iptvGroupVisibility.groupTitle, row.group!))).get();
+        const count = db.select({ count: sql<number>`count(*)` }).from(channels)
+            .where(and(eq(channels.sourceId, row.sourceId), eq(channels.groupTitle, row.group!))).get()?.count ?? 0;
+        return { sourceId: row.sourceId, sourceName: row.sourceName, group: row.group!, visible: saved?.visible ?? false, channelCount: count };
+    });
+}
+
+/**
+ * Saves a group's visibility and applies it to every currently available channel.
+ */
+export function setChannelGroupVisibility(db: Db, sourceId: number, group: string, visible: boolean): number {
+    const now = Date.now();
+    db.insert(iptvGroupVisibility).values({ sourceId, groupTitle: group, visible, updatedAt: now })
+        .onConflictDoUpdate({
+            target: [iptvGroupVisibility.sourceId, iptvGroupVisibility.groupTitle],
+            set: { visible, updatedAt: now },
+        }).run();
+    return db.update(channels).set({ visible, updatedAt: now })
+        .where(and(eq(channels.sourceId, sourceId), eq(channels.groupTitle, group))).run().changes;
 }
 
 /**
