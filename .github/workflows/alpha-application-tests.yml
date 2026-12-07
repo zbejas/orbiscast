@@ -1,0 +1,76 @@
+name: Alpha Application Tests
+
+on:
+  push:
+    branches:
+      - alpha
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbiscast-alpha-tests
+  cancel-in-progress: true
+
+jobs:
+  application-tests:
+    name: Typecheck, unit/API, E2E, and runtime smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out alpha
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.12'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck API and WebUI
+        run: npm run typecheck
+
+      - name: Run unit and API tests
+        run: npm test
+
+      - name: Build production application
+        run: npm run build
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser end-to-end tests
+        run: npm run test:e2e
+
+      - name: Verify production server startup and health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_DATA_DIR="$RUNNER_TEMP/orbiscast-alpha-smoke-data"
+          node dist/index.js --test-mode --port 3199 --data-dir "$TEST_DATA_DIR" >"$RUNNER_TEMP/orbiscast-alpha-smoke.log" 2>&1 &
+          APP_PID=$!
+          cleanup() {
+            kill "$APP_PID" 2>/dev/null || true
+            wait "$APP_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3199/api/health >"$RUNNER_TEMP/orbiscast-alpha-health.json"; then
+              cat "$RUNNER_TEMP/orbiscast-alpha-health.json"
+              exit 0
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/orbiscast-alpha-smoke.log"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          cat "$RUNNER_TEMP/orbiscast-alpha-smoke.log"
+          echo "Application did not become healthy within 120 seconds."
+          exit 1
