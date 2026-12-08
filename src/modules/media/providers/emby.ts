@@ -140,12 +140,21 @@ export class EmbyProvider implements MediaProvider {
             // performs any codec conversion it actually needs.
             params.set('Static', 'true');
         }
+        const inputOptions: string[] = [];
         if (input.offsetSeconds > 0) {
-            params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            if (hasBurnedSubtitle) {
+                // HLS transcoding honors StartTimeTicks server-side.
+                params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            } else {
+                // Static=true serves the original file; it ignores StartTimeTicks.
+                // Let FFmpeg seek the static source using the saved media timestamp.
+                inputOptions.push('-ss', input.offsetSeconds.toFixed(3));
+            }
         }
 
         return {
             url: url.toString(),
+            inputOptions,
             stop: async () => {
                 const base = this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`;
                 const stopUrl = new URL('Videos/ActiveEncodings', base);

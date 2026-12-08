@@ -114,7 +114,7 @@ export class PersistentStream {
     /**
      * Replaces the current source while keeping the same Discord stream.
      */
-    async replace(url: string): Promise<void> {
+    async replace(url: string, inputOptions?: string[]): Promise<void> {
         if (!this.active) {
             throw new Error('Media stream is not active');
         }
@@ -123,6 +123,9 @@ export class PersistentStream {
                 throw new Error('Media stream is not active');
             }
             this.swapping = true;
+            if (inputOptions) {
+                this.options.inputOptions = [...inputOptions];
+            }
             logger.info('Replacing media source and keeping the Discord stream open');
             try {
                 await this.stopSource();

@@ -81,6 +81,8 @@ export interface PreparePlaybackInput {
 /** A stream URL and the cleanup for its server-side session. */
 export interface PreparedPlayback {
     url: string;
+    /** FFmpeg input options required for this source, such as an accurate resume seek. */
+    inputOptions?: string[];
     stop: () => Promise<void>;
 }
 

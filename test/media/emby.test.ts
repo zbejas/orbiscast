@@ -207,6 +207,18 @@ describe('Emby provider', () => {
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
 
+        const resumedDirect = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 1800,
+            sessionId: randomUUID(),
+        });
+        const resumedUrl = new URL(resumedDirect.url);
+        expect(resumedUrl.searchParams.get('Static')).toBe('true');
+        expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
+        expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
+
         const direct = await provider.preparePlayback({
             item: detail(),
             quality: '1080p-8',
@@ -214,6 +226,7 @@ describe('Emby provider', () => {
             offsetSeconds: 0,
             sessionId: randomUUID(),
         });
+        expect(direct.inputOptions).toEqual([]);
         const directUrl = new URL(direct.url);
         expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
         expect(directUrl.searchParams.get('Static')).toBe('true');

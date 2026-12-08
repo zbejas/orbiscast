@@ -87,6 +87,8 @@ interface CurrentPlayback {
     detail: MediaItemDetail;
     sessionId: string;
     url: string;
+    /** FFmpeg input options belonging to the currently prepared provider source. */
+    inputOptions: string[];
     positionSeconds: number;
     startedAt: number;
     subtitleStreamIndex: number | null;
@@ -769,6 +771,7 @@ export class MediaService implements MediaPlaybackProvider {
 
                 current.sessionId = sessionId;
                 current.url = prepared.url;
+                current.inputOptions = prepared.inputOptions ?? [];
                 current.stopSession = prepared.stop;
                 current.subtitleStreamIndex = subtitleStreamIndex;
                 current.positionSeconds = position;
@@ -1290,6 +1293,7 @@ export class MediaService implements MediaPlaybackProvider {
 
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
             current.stopSession = prepared.stop;
             current.positionSeconds = target;
             current.startedAt = Date.now();
@@ -1398,6 +1402,7 @@ export class MediaService implements MediaPlaybackProvider {
             }
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
             current.stopSession = prepared.stop;
             current.positionSeconds = position;
             current.startedAt = Date.now();
@@ -1425,6 +1430,7 @@ export class MediaService implements MediaPlaybackProvider {
                 url: current.url,
             },
             {
+                inputOptions: current.inputOptions,
                 maxHeight: discordHeightForQuality(current.quality),
                 subtitleSafeAreaPx: current.subtitleStreamIndex !== null
                     ? Math.round(discordHeightForQuality(current.quality) * 0.04)
@@ -1616,6 +1622,7 @@ export class MediaService implements MediaPlaybackProvider {
             detail,
             sessionId,
             url: prepared.url,
+            inputOptions: prepared.inputOptions ?? [],
             positionSeconds: offsetSeconds,
             startedAt: Date.now(),
             subtitleStreamIndex,

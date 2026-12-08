@@ -728,11 +728,14 @@ export async function startMediaStreaming(
  * @param url - New provider transcode URL
  * @returns True when the source was replaced
  */
-export async function replaceMediaStreamingSource(url: string): Promise<boolean> {
+export async function replaceMediaStreamingSource(
+    url: string,
+    inputOptions?: string[]
+): Promise<boolean> {
     if (!persistentStream?.active) {
         return false;
     }
-    await persistentStream.replace(url);
+    await persistentStream.replace(url, inputOptions);
     signalStreamPaused(false);
     return true;
 }
