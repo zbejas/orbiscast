@@ -55,6 +55,8 @@ let settings: StreamSettings = {
     defaultStreamTimeout: 10,
     ffmpegProfile: 'default',
     ffmpegCustomArgs: '',
+    ffmpegMediaProfile: 'default',
+    ffmpegMediaCustomArgs: '',
 };
 setVideoPacerFloor(settings.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 
