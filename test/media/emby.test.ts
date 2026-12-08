@@ -103,9 +103,9 @@ describe('Emby client', () => {
             userId: USER,
             userName: 'Owner',
         });
-        expect(calls.some(url => url.includes('/System/Info'))).toBe(true);
+        expect(calls.some(url => url.includes('/emby/System/Info'))).toBe(true);
         const header = (vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit | undefined)?.headers as Record<string, string>;
-        expect(header.Authorization).toBe(`MediaBrowser Token="${TOKEN}"`);
+        expect(header['X-Emby-Token']).toBe(TOKEN);
     });
 
     it('maps libraries and normalizes items and streams', () => {
