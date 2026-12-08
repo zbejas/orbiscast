@@ -664,6 +664,8 @@ export async function startMediaStreaming(
         inputOptions?: string[];
         headers?: Record<string, string>;
         maxHeight?: number;
+        /** Bottom padding reserved so burned-in subtitles are not flush with the Discord frame edge. */
+        subtitleSafeAreaPx?: number;
         onStall?: (stalledForMs: number) => Promise<boolean>;
     } = {}
 ): Promise<StreamResult> {
@@ -700,7 +702,9 @@ export async function startMediaStreaming(
             inputOptions: options.inputOptions ?? [],
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
-            scaleFilter: options.maxHeight ? buildScaleFilter(options.maxHeight) : undefined,
+            scaleFilter: options.maxHeight
+                ? buildScaleFilter(options.maxHeight, options.subtitleSafeAreaPx ?? 0)
+                : undefined,
             onStall: options.onStall,
         });
     } catch (error) {

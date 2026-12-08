@@ -1426,6 +1426,9 @@ export class MediaService implements MediaPlaybackProvider {
             },
             {
                 maxHeight: discordHeightForQuality(current.quality),
+                subtitleSafeAreaPx: current.subtitleStreamIndex !== null
+                    ? Math.round(discordHeightForQuality(current.quality) * 0.04)
+                    : 0,
                 onStall: stalledForMs => this.recoverStalledPlayback(current, stalledForMs),
             }
         );
