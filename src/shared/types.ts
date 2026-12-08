@@ -169,6 +169,7 @@ export interface MediaItemDto {
     durationMs: number | null;
     thumbUrl: string | null;
     summary: string | null;
+    genres?: string[];
 }
 
 /** One page of a paginated media library browse. */
