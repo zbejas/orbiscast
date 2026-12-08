@@ -106,7 +106,7 @@ export function buildScaleFilter(maxHeight: number, bottomSafeAreaPx = 0): strin
 export function isUsefulFfmpegLine(line: string): boolean {
     const text = line.trim();
     if (!text) return false;
-    return !/^(ffmpeg version|built with|configuration:|lib(avutil|avcodec|avformat|avdevice|avfilter|swscale|swresample|postproc)\\b)/.test(text);
+    return !/^(ffmpeg version|built with|configuration:|lib(avutil|avcodec|avformat|avdevice|avfilter|swscale|swresample|postproc)\b)/.test(text);
 }
 
 /** Appends a useful FFmpeg stderr line to a bounded tail buffer. */
