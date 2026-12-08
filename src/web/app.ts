@@ -730,6 +730,17 @@ export function createApp(services: AppServices) {
             res.status(404).json({ error: { code: 'not_found', message: 'Channel not found or not visible' } });
             return;
         }
+        const guild = services.discord.getStatus().guilds.find(item => item.id === input.guildId);
+        const voiceChannel = guild?.voiceChannels.find(item => item.id === input.voiceChannelId);
+        if (!guild || !voiceChannel) {
+            res.status(404).json({
+                error: {
+                    code: 'voice_channel_unavailable',
+                    message: 'That Discord server or voice channel is no longer available. Refresh Discord status and choose an active voice channel.',
+                },
+            });
+            return;
+        }
         const result = await services.playback.playIptv(
             {
                 id: channel.id,
