@@ -713,7 +713,7 @@ export default function SettingsPage() {
                                         <option value="quality">Quality</option>
                                     </Select>
                                 </Field>
-                                {form.ffmpegProfile === 'iptv-resilience' || form.ffmpegMediaProfile === 'iptv-resilience' ? (
+                                {form.ffmpegProfile === 'iptv-resilience' ? (
                                     <Notice tone="info" title="IPTV Resilience">
                                         Adds timestamp generation, corrupt-packet handling, deeper source probing, longer network timeouts, and HTTP reconnect attempts for live IPTV. On-demand playback retains its own read-ahead and stall-recovery behavior.
                                     </Notice>
