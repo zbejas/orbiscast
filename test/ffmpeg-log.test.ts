@@ -121,4 +121,9 @@ describe('Discord encoder presets', () => {
         expect(profileInputOptions('smooth', 'iptv', 'https://provider.example/live')).toContain('-reconnect');
         expect(profileInputOptions('smooth', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
     });
+
+    it('does not force IPTV decoder latency flags onto on-demand media', () => {
+        expect(profileInputOptions('low-latency', 'iptv', 'https://provider.example/live')).toContain('nobuffer');
+        expect(profileInputOptions('low-latency', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+    });
 });
