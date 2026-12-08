@@ -2,6 +2,7 @@ import type { MediaSourceKind } from '../../../shared/types';
 import {
     EmbyClient,
     normalizeEmbyDetail,
+    normalizeEmbyBaseUrl,
     normalizeEmbyItem,
 } from '../../emby/client';
 import type { EmbyRawItem } from '../../emby/types';
@@ -34,8 +35,10 @@ export class EmbyProvider implements MediaProvider {
     readonly kind: MediaSourceKind = 'emby';
     private readonly client: EmbyClient;
     private proxy: AuthProxy | null = null;
+    private readonly baseUrl: string;
 
     constructor(private readonly options: EmbyProviderOptions) {
+        this.baseUrl = normalizeEmbyBaseUrl(options.baseUrl);
         this.client = new EmbyClient({
             baseUrl: options.baseUrl,
             token: options.token,
@@ -135,9 +138,7 @@ export class EmbyProvider implements MediaProvider {
         return {
             url: url.toString(),
             stop: async () => {
-                const base = this.options.baseUrl.endsWith('/')
-                    ? this.options.baseUrl
-                    : `${this.options.baseUrl}/`;
+                const base = this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`;
                 const stopUrl = new URL('Videos/ActiveEncodings', base);
                 stopUrl.searchParams.set('deviceId', this.options.clientIdentifier);
                 stopUrl.searchParams.set('playSessionId', input.sessionId);
@@ -164,7 +165,7 @@ export class EmbyProvider implements MediaProvider {
     private async ensureProxy(): Promise<string> {
         if (!this.proxy) {
             this.proxy = new AuthProxy(
-                this.options.baseUrl,
+                this.baseUrl,
                 {
                     Authorization: `MediaBrowser Token="${this.options.token}"`,
                     'X-Emby-Token': this.options.token,
