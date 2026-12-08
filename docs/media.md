@@ -151,6 +151,10 @@ Plex needs its `X-Plex-*` headers and Jellyfin needs its `Authorization` header.
 
 Plex builds `/video/:/transcode/universal/start.m3u8` with `path`, `mediaIndex`, `partIndex`, `protocol=hls`, `directPlay=0`, `directStream=0`, `subtitles=burn`, `videoResolution`, `videoBitrate`, `maxVideoBitrate`, `offset`, and `session`. Jellyfin builds `/Videos/{itemId}/master.m3u8` with the quality, subtitle, seek, and session parameters.
 
+## Stream recovery
+
+On-demand playback monitors the demuxed video and audio packet streams. If either stream stops delivering packets for 30 seconds, OrbisCast attempts up to two provider transcode restarts at the last estimated playback position while preserving the existing Discord stream connection. Recovery is disabled while paused or while a seek/subtitle source swap is already running. If recovery fails, playback exits with a specific stall error rather than remaining connected to a frozen stream indefinitely. Media source initialization also has a 60-second demux timeout.
+
 ## Pause and resume
 
 Pause sends Discord's `STREAM_SET_PAUSED` opcode so viewers see Discord's paused screen, then suspends FFmpeg with `SIGSTOP`. The stream stays live, the provider transcode session stays open, and the voice connection is untouched. Frames already buffered by the demuxer are held while paused, so resume continues from the held frame instead of skipping the read-ahead. Resume sends `SIGCONT` and `STREAM_SET_PAUSED` with `paused: false`; the same transcode and stream continue. Both packet pacers rebase their wall-clock origin on resume, so paused audio does not catch up in a burst.
