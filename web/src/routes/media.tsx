@@ -1733,7 +1733,7 @@ export default function MediaPage() {
                         ? `${sourceList.length} source${sourceList.length === 1 ? '' : 's'} · ${
                               sourceList.filter((source) => source.connected).length
                           } connected`
-                        : 'Plex and Jellyfin on demand'
+                        : 'Plex, Jellyfin, and Emby on demand'
                 }
                 actions={
                     <>
@@ -1864,7 +1864,7 @@ export default function MediaPage() {
                                         compact
                                         icon={Server}
                                         title="No media sources"
-                                        description="Add a Plex or Jellyfin server to browse libraries and open a virtual channel in Discord."
+                                        description="Add a Plex, Jellyfin, or Emby server to browse libraries and open a virtual channel in Discord."
                                         action={
                                             <Link
                                                 to="/media/sources"
