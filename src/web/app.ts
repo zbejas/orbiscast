@@ -98,6 +98,8 @@ const playbackSchema = z.object({
 
 const iptvPlaybackSchema = playbackSchema.extend({
     channelId: z.number().int().positive(),
+    /** Omit to use the server's saved league/category routing. */
+    voiceChannelId: z.string().min(1).optional(),
 });
 
 const mediaQualitySchema = z.enum(['720p-4', '1080p-8', '1080p-12', '4k-20']);
@@ -693,6 +695,39 @@ export function createApp(services: AppServices) {
         res.json({ ...guild, allowedRoleIds: input.roleIds });
     });
 
+
+    app.put('/api/discord/guilds/:id/voice-routes', (req, res) => {
+        const guild = services.discord.getStatus().guilds.find(item => item.id === req.params.id);
+        if (!guild) {
+            res.status(404).json({ error: { code: 'not_found', message: 'Discord server is not connected.' } });
+            return;
+        }
+        const input = z.object({
+            routes: z.record(z.string(), z.string().min(1).max(64)).default({}),
+        }).strict().parse(req.body);
+        const supported = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports', 'Live Stream']);
+        const voiceIds = new Set(guild.voiceChannels.map(channel => channel.id));
+        for (const [category, channelId] of Object.entries(input.routes)) {
+            if (!supported.has(category)) {
+                res.status(400).json({ error: { code: 'invalid_route_category', message: `Unsupported routing category: ${category}` } });
+                return;
+            }
+            if (!voiceIds.has(channelId)) {
+                res.status(409).json({
+                    error: {
+                        code: 'voice_channel_unavailable',
+                        message: `The selected voice channel for ${category} is no longer available. Refresh Discord status and choose an active channel.`,
+                    },
+                });
+                return;
+            }
+        }
+        const current = getGuildSettings(services.db, guild.id);
+        const stored = upsertGuildSettings(services.db, guild.id, current.allowedRoleIds, current.enabled, input.routes);
+        services.events.emit('discord', services.discord.getStatus());
+        res.json({ ...guild, ...stored });
+    });
+
     app.get('/api/playback', (_req, res) => {
         res.json(services.playback.getState());
     });
@@ -731,12 +766,25 @@ export function createApp(services: AppServices) {
             return;
         }
         const guild = services.discord.getStatus().guilds.find(item => item.id === input.guildId);
-        const voiceChannel = guild?.voiceChannels.find(item => item.id === input.voiceChannelId);
-        if (!guild || !voiceChannel) {
-            res.status(404).json({
+        if (!guild) {
+            res.status(404).json({ error: { code: 'guild_unavailable', message: 'Discord server is no longer available.' } });
+            return;
+        }
+        const now = Math.floor(Date.now() / 1000);
+        const programme = channel.tvgId
+            ? queryProgrammes(services.db, { start: now, end: now, channelTvgIds: [channel.tvgId] })
+                .find(item => item.startTimestamp <= now && item.stopTimestamp >= now)
+            : undefined;
+        const category = programme?.category || channel.groupTitle || channel.name;
+        const voiceChannelId = input.voiceChannelId ?? services.discord.resolveVoiceChannel(input.guildId, category);
+        const voiceChannel = guild.voiceChannels.find(item => item.id === voiceChannelId);
+        if (!voiceChannel) {
+            res.status(409).json({
                 error: {
-                    code: 'voice_channel_unavailable',
-                    message: 'That Discord server or voice channel is no longer available. Refresh Discord status and choose an active voice channel.',
+                    code: input.voiceChannelId ? 'voice_channel_unavailable' : 'voice_route_not_configured',
+                    message: input.voiceChannelId
+                        ? 'That Discord voice channel is no longer available. Refresh Discord status and choose an active channel.'
+                        : 'No active voice channel is configured for this programme category. Configure league and Live Stream destinations in Discord settings.',
                 },
             });
             return;
@@ -750,7 +798,7 @@ export function createApp(services: AppServices) {
                 group: channel.groupTitle,
                 url: channel.streamUrl,
             },
-            { guildId: input.guildId, voiceChannelId: input.voiceChannelId }
+            { guildId: input.guildId, voiceChannelId }
         );
         res.status(result.ok ? 200 : 409).json(result);
     });
