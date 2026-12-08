@@ -702,7 +702,6 @@ export default function SettingsPage() {
                                         <option value="smooth">Smooth Playback</option>
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
-                                        <option value="custom">Custom</option>
                                         <option value="iptv-resilience">IPTV Resilience</option>
                                     </Select>
                                 </Field>
