@@ -39,7 +39,6 @@ import {
     useNow,
     usePausePlayback,
     usePlayback,
-    useCurrentMediaItem,
     useMediaHistory,
     useMediaQueue,
     useMediaSources,
@@ -122,10 +121,6 @@ function LivePlaybackCard() {
     const resume = useResumePlayback();
     const seek = useSeekPlayback();
     const skip = useSkipPlayback();
-    const currentItem = useCurrentMediaItem(
-        playback.data?.mode === 'media',
-        playback.data?.queueItemId ?? null
-    );
     const toast = useToast();
     const now = useNow(1_000);
 
