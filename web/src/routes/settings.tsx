@@ -82,7 +82,6 @@ interface SettingsForm {
     trustedOrigins: string;
     bitrateVideo: string;
     bitrateVideoMax: string;
-    minimizeLatency: boolean;
     disableTranscode: boolean;
     defaultStreamTimeout: string;
     announcePlaybackStarts: boolean;
@@ -112,7 +111,6 @@ function toForm(settings: SettingsDto): SettingsForm {
         trustedOrigins: settings.trustedOrigins.join('\n'),
         bitrateVideo: String(settings.stream.bitrateVideo),
         bitrateVideoMax: String(settings.stream.bitrateVideoMax),
-        minimizeLatency: settings.stream.minimizeLatency,
         disableTranscode: settings.stream.disableTranscode,
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
         announcePlaybackStarts: settings.stream.announcePlaybackStarts,
@@ -140,7 +138,6 @@ function toDto(
         stream: {
             bitrateVideo: Number(form.bitrateVideo),
             bitrateVideoMax: Number(form.bitrateVideoMax),
-            minimizeLatency: form.minimizeLatency,
             disableTranscode: form.disableTranscode,
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
             announcePlaybackStarts: form.announcePlaybackStarts,
