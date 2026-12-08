@@ -111,6 +111,8 @@ let settings: SettingsDto = {
         announcementChannelId: '1579566421741011017',
         ffmpegProfile: 'default',
         ffmpegCustomArgs: '',
+        ffmpegMediaProfile: 'default',
+        ffmpegMediaCustomArgs: '',
     },
     playback: {
         autoplayNextEpisode: false,
