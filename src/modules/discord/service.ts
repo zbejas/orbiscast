@@ -849,7 +849,7 @@ export class DiscordService {
             lines.push('Powered by: OrbisCast');
 
             await channel.send({
-                content: lines.join('\\n'),
+                content: lines.join('\n'),
                 allowedMentions: { parse: ['everyone'] },
             });
             this.lastAnnouncedPlaybackKey = key;
