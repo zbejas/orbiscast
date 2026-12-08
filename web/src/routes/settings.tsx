@@ -725,7 +725,7 @@ export default function SettingsPage() {
                                 ) : null}
                                 {form.ffmpegProfile === 'segmentarr' || form.ffmpegMediaProfile === 'segmentarr' ? (
                                     <Notice tone="info" title="Segmentarr-style resilience">
-                                        Adds corrupt-packet discard, timestamp generation, larger input probing, network timeouts, reconnect options, and output packet flushing. Existing stall-watchdog recovery remains active. Discord's NUT stream is retained; HLS segment stitching and MPEG-TS timeline repair are not enabled in this Discord pipeline.
+                                        Adds corrupt-packet discard, timestamp generation, larger input probing, network timeouts, reconnect options, and output packet flushing. On-demand playback also retains its existing stall watchdog and source-recovery path. IPTV gets FFmpeg reconnect/timeouts, but not a separate Segmentarr supervisor or catch-up queue. Discord's NUT stream is retained; HLS segment stitching and MPEG-TS timeline repair are not enabled in this pipeline.
                                     </Notice>
                                 ) : null}
                                 <Notice tone="info" title="Safe configuration">
