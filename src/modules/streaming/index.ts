@@ -660,7 +660,12 @@ export async function startStreaming(
  */
 export async function startMediaStreaming(
     channelEntry: ChannelEntry,
-    options: { inputOptions?: string[]; headers?: Record<string, string>; maxHeight?: number } = {}
+    options: {
+        inputOptions?: string[];
+        headers?: Record<string, string>;
+        maxHeight?: number;
+        onStall?: (stalledForMs: number) => Promise<boolean>;
+    } = {}
 ): Promise<StreamResult> {
     if (!streamer.client.isReady()) {
         logger.error('Streamer client is not logged in');
@@ -696,6 +701,7 @@ export async function startMediaStreaming(
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight ? buildScaleFilter(options.maxHeight) : undefined,
+            onStall: options.onStall,
         });
     } catch (error) {
         const message = String(error);

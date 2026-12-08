@@ -33,6 +33,8 @@ export interface PersistentStreamOptions {
     maxHeight?: number;
     /** Replaces the library's height-only scale filter with a capped box. */
     scaleFilter?: string;
+    /** Recover a stalled source at its last known playback position. */
+    onStall?: (stalledForMs: number) => Promise<boolean>;
 }
 
 interface ActiveSource {
@@ -43,6 +45,12 @@ interface ActiveSource {
     process: FfmpegProcess;
     error: string | null;
     ended: boolean;
+    startedAt: number;
+    lastVideoPacketAt: number;
+    lastAudioPacketAt: number;
+    hasAudio: boolean;
+    watchdog: ReturnType<typeof setInterval> | null;
+    recoveryInFlight: boolean;
 }
 
 /**
@@ -60,6 +68,8 @@ export class PersistentStream {
     private stopped = false;
     private swapping = false;
     private videoCodec: VideoCodec | null = null;
+    private paused = false;
+    private recoveryAttempts = 0;
     private queue: Promise<void> = Promise.resolve();
 
     constructor(private readonly streamer: Streamer) {}
@@ -74,6 +84,8 @@ export class PersistentStream {
     async start(url: string, options: PersistentStreamOptions): Promise<StreamResult> {
         this.options = options;
         this.stopped = false;
+        this.paused = false;
+        this.recoveryAttempts = 0;
         const session = new Promise<StreamResult>(resolve => {
             this.resolveSession = resolve;
         });
@@ -140,6 +152,7 @@ export class PersistentStream {
             this.audioStream?.resumePacing();
             return false;
         }
+        this.paused = true;
         return true;
     }
 
@@ -148,6 +161,7 @@ export class PersistentStream {
         if (!this.source.process.kill('SIGCONT')) {
             return false;
         }
+        this.paused = false;
         this.videoStream?.resumePacing();
         this.audioStream?.resumePacing();
         return true;
@@ -223,7 +237,11 @@ export class PersistentStream {
         });
 
         try {
-            const demuxed = await demux(prepared.output, { format: 'nut' });
+            const demuxed = await withTimeout(
+                demux(prepared.output, { format: 'nut' }),
+                60_000,
+                'Timed out waiting for the media source to initialize'
+            );
             if (!demuxed.video) {
                 throw new Error('No video stream in media');
             }
@@ -273,8 +291,18 @@ export class PersistentStream {
                 process: ffmpeg,
                 error: null,
                 ended: false,
+                startedAt: Date.now(),
+                lastVideoPacketAt: Date.now(),
+                lastAudioPacketAt: Date.now(),
+                hasAudio: Boolean(demuxed.audio),
+                watchdog: null,
+                recoveryInFlight: false,
             };
             this.source = source;
+            source.video.on('data', () => { source.lastVideoPacketAt = Date.now(); });
+            source.audio?.on('data', () => { source.lastAudioPacketAt = Date.now(); });
+            source.watchdog = setInterval(() => { void this.checkSourceHealth(source); }, 5_000);
+            source.watchdog.unref();
             const finish = () => {
                 if (source.ended) return;
                 source.ended = true;
@@ -296,6 +324,7 @@ export class PersistentStream {
             source.video.once('close', finish);
             source.audio?.once('error', (error: Error) => {
                 source.error ??= String(error);
+                finish();
             });
 
             source.video.pipe(videoStream, { end: false });
@@ -312,6 +341,35 @@ export class PersistentStream {
             logFfmpegTail();
             throw error;
         }
+    }
+
+    /** Detects stalled audio/video and asks the media service to restart at the last position. */
+    private async checkSourceHealth(source: ActiveSource): Promise<void> {
+        if (this.source !== source || this.stopped || this.paused || this.swapping || source.recoveryInFlight) return;
+        const now = Date.now();
+        if (now - source.startedAt >= 60_000) this.recoveryAttempts = 0;
+        const stalledForMs = getStreamStallDurationMs(now, source.lastVideoPacketAt, source.lastAudioPacketAt, source.hasAudio);
+        if (stalledForMs === null) return;
+
+        source.recoveryInFlight = true;
+        this.swapping = true;
+        this.recoveryAttempts++;
+        logger.warn('Media source stalled for ' + Math.round(stalledForMs / 1000) + 's; recovery attempt ' + this.recoveryAttempts + '/2');
+        let recovered = false;
+        try {
+            if (this.recoveryAttempts <= 2 && this.options?.onStall) recovered = await this.options.onStall(stalledForMs);
+        } catch (error) {
+            logger.warn('Media source recovery failed: ' + redactSecrets(String(error)));
+        } finally {
+            this.swapping = false;
+        }
+        if (recovered && this.source !== source) {
+            logger.info('Media source recovered; continuing the existing Discord stream');
+            return;
+        }
+        if (this.source !== source || this.stopped) return;
+        source.error = 'Media source stopped producing ' + (source.hasAudio ? 'audio/video' : 'video') + ' packets; automatic recovery failed';
+        void this.handleSourceEnd(source);
     }
 
     private async handleSourceEnd(source: ActiveSource): Promise<void> {
@@ -333,6 +391,10 @@ export class PersistentStream {
         this.source = null;
         if (!source) return;
         source.ended = true;
+        if (source.watchdog) {
+            clearInterval(source.watchdog);
+            source.watchdog = null;
+        }
         try {
             source.process.kill('SIGCONT');
         } catch {
@@ -371,4 +433,32 @@ export class PersistentStream {
         }
         this.streamer.stopStream();
     }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            promise,
+            new Promise<T>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+                timer.unref();
+            }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+export function getStreamStallDurationMs(
+    now: number,
+    lastVideoPacketAt: number,
+    lastAudioPacketAt: number,
+    hasAudio: boolean,
+    thresholdMs = 30_000
+): number | null {
+    const videoGap = Math.max(0, now - lastVideoPacketAt);
+    const audioGap = hasAudio ? Math.max(0, now - lastAudioPacketAt) : 0;
+    const stalledFor = Math.max(videoGap, audioGap);
+    return stalledFor >= thresholdMs ? stalledFor : null;
 }

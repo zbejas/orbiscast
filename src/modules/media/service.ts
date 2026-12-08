@@ -1376,6 +1376,44 @@ export class MediaService implements MediaPlaybackProvider {
         this.emitHistory();
     }
 
+    /** Restart a stalled provider transcode at its last estimated position. */
+    private async recoverStalledPlayback(current: CurrentPlayback, stalledForMs: number): Promise<boolean> {
+        if (this.current !== current || this.paused || this.restartInFlight) return false;
+        this.restartInFlight = true;
+        const oldStop = current.stopSession;
+        const sessionId = randomUUID();
+        let prepared: PreparedPlayback | null = null;
+        try {
+            const duration = this.currentDuration(current);
+            const estimated = Math.max(current.positionSeconds, this.currentPosition(current) - stalledForMs / 1000 - 1);
+            const position = duration ? Math.min(estimated, Math.max(0, duration / 1000 - 1)) : estimated;
+            prepared = await this.preparePlayback(current, position, sessionId);
+            if (this.current !== current || this.paused) {
+                await prepared.stop();
+                return false;
+            }
+            if (!(await replaceMediaStreamingSource(prepared.url))) {
+                await prepared.stop();
+                return false;
+            }
+            current.sessionId = sessionId;
+            current.url = prepared.url;
+            current.stopSession = prepared.stop;
+            current.positionSeconds = position;
+            current.startedAt = Date.now();
+            this.playback.setMediaProgress(Math.round(position * 1000), duration);
+            await oldStop();
+            logger.info('Recovered stalled media playback at ' + Math.floor(position) + 's');
+            return true;
+        } catch (error) {
+            await prepared?.stop();
+            logger.warn('Could not recover stalled media playback: ' + redactSecrets(error instanceof Error ? error.message : String(error)));
+            return false;
+        } finally {
+            this.restartInFlight = false;
+        }
+    }
+
     private async runCurrent(token: number): Promise<void> {
         const current = this.current;
         if (!current) return;
@@ -1388,6 +1426,7 @@ export class MediaService implements MediaPlaybackProvider {
             },
             {
                 maxHeight: discordHeightForQuality(current.quality),
+                onStall: stalledForMs => this.recoverStalledPlayback(current, stalledForMs),
             }
         );
         if (token !== this.runToken) {
