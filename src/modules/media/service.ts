@@ -125,7 +125,7 @@ export type MediaSourceUpdateInput = Partial<Omit<MediaSourceInput, 'kind'>> & {
 /**
  * Multi-source media browsing, queue, and playback.
  *
- * One instance owns every configured Plex and Jellyfin source. It implements
+ * One instance owns every configured Plex, Jellyfin, and Emby source. It implements
  * the PlaybackEngine's media provider contract so the WebUI, Discord commands,
  * and the shared queue all see one playback state.
  */
@@ -243,7 +243,7 @@ export class MediaService implements MediaPlaybackProvider {
         const secret = this.settings.encodeSecret(token);
         const row = createMediaSource(this.db, {
             kind: input.kind,
-            name: input.name.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            name: input.name.trim() || (input.kind === 'emby' ? 'Emby' : input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
             baseUrl: input.serverUrl.trim(),
             tokenEncrypted: secret.encrypted,
             tokenLast4: secret.last4,
@@ -356,7 +356,7 @@ export class MediaService implements MediaPlaybackProvider {
                     type: library.type,
                 }))
             );
-            if (source.kind === 'jellyfin') {
+            if (source.kind === 'jellyfin' || source.kind === 'emby') {
                 updateMediaSource(this.db, id, {
                     userId: info.userId,
                     userName: info.userName,
@@ -1955,7 +1955,7 @@ export class MediaService implements MediaPlaybackProvider {
 }
 
 function labelFor(kind: MediaSourceKind): string {
-    return kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
+    return kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
 }
 
 function resolveSubtitleStreamIndex(streams: MediaStream[], mode: string | number): number | null {
