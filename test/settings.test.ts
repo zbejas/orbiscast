@@ -34,6 +34,8 @@ describe('settings service', () => {
         expect(publicSettings.stream.bitrateVideo).toBe(5000);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(true);
         expect(publicSettings.stream.announcementChannelId).toBe('1579566421741011017');
+        expect(publicSettings.stream.ffmpegProfile).toBe('default');
+        expect(publicSettings.stream.ffmpegMediaProfile).toBe('default');
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: false,
             autoSkipIntro: false,
@@ -90,6 +92,22 @@ describe('settings service', () => {
         expect(publicSettings.timezone).toBe('Europe/Ljubljana');
         expect(publicSettings.logLevel).toBe('debug');
         expect(publicSettings.auth.enabled).toBe(true);
+    });
+
+    it('persists separate IPTV and on-demand FFmpeg profiles and custom arguments', () => {
+        settings.update({
+            stream: {
+                ffmpegProfile: 'segmentarr',
+                ffmpegCustomArgs: '-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1',
+                ffmpegMediaProfile: 'custom',
+                ffmpegMediaCustomArgs: '-threads 4 -preset veryfast -crf 22',
+            },
+        });
+
+        expect(settings.getPublic().stream.ffmpegProfile).toBe('segmentarr');
+        expect(settings.getPublic().stream.ffmpegCustomArgs).toBe('-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1');
+        expect(settings.getPublic().stream.ffmpegMediaProfile).toBe('custom');
+        expect(settings.getPublic().stream.ffmpegMediaCustomArgs).toBe('-threads 4 -preset veryfast -crf 22');
     });
 
     it('updates playback preferences without resetting the other toggle', () => {
