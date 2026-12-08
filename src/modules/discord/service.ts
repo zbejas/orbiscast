@@ -158,6 +158,14 @@ export class DiscordService {
         if (this.programmeAnnouncementTimer) clearTimeout(this.programmeAnnouncementTimer);
         this.announcementCleanupTimer = null;
         this.programmeAnnouncementTimer = null;
+        if (this.voiceStatusChannelId && this.client?.isReady()) {
+            await this.client.rest.put(`/channels/${this.voiceStatusChannelId}/voice-status`, {
+                body: { status: '' },
+            }).catch(error => logger.debug(
+                `Could not clear voice status during Discord shutdown: ${error instanceof Error ? error.message : String(error)}`
+            ));
+        }
+        this.voiceStatusChannelId = null;
         try {
             this.client?.destroy();
         } catch (error) {
