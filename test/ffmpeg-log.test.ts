@@ -7,7 +7,7 @@ import {
     KEYFRAME_INTERVAL_SECONDS,
     KEYFRAME_OPTIONS,
     LOW_LATENCY_INPUT_OPTIONS,
-    parseCustomFfmpegArgs,
+    profileEncoderPreset,
     profileInputOptions,
     profileOutputOptions,
 } from '../src/modules/streaming/ffmpeg';
@@ -50,7 +50,7 @@ describe('AUDIO_SYNC_OPTIONS', () => {
 });
 
 describe('LOW_LATENCY_INPUT_OPTIONS', () => {
-    it('uses the valid low_delay flag', () => {
+    it('reserves aggressive low-buffer options for the explicit low-latency preset', () => {
         expect(LOW_LATENCY_INPUT_OPTIONS).toContain('low_delay');
         expect(LOW_LATENCY_INPUT_OPTIONS).not.toContain('lowdelay');
     });
@@ -75,46 +75,44 @@ describe('buildScaleFilter', () => {
 });
 
 describe('KEYFRAME_OPTIONS', () => {
-    it('replaces the library one-second keyframe interval with two seconds', () => {
-        expect(KEYFRAME_INTERVAL_SECONDS).toBe(2);
+    it('keeps the Discord library one-second keyframe recovery cadence', () => {
+        expect(KEYFRAME_INTERVAL_SECONDS).toBe(1);
         expect(KEYFRAME_OPTIONS).toEqual([
             '-force_key_frames',
-            'expr:gte(t,n_forced*2)',
+            'expr:gte(t,n_forced*1)',
         ]);
     });
 });
 
-describe('Segmentarr-style FFmpeg profile', () => {
+describe('IPTV Resilience FFmpeg profile', () => {
     it('adds resilient input probing, timestamp generation, corruption handling, and reconnect timeouts', () => {
-        const options = profileInputOptions('segmentarr');
+        const options = profileInputOptions('iptv-resilience');
         expect(options).toContain('+discardcorrupt+genpts');
-        expect(options).toContain('10000000');
-        expect(options).toContain('15000000');
+        expect(options).toContain('5000000');
+        expect(options).toContain('30000000');
         expect(options).toContain('-reconnect');
     });
 
-    it('uses packet flushing and a larger muxing queue without changing Discord output format', () => {
-        expect(profileOutputOptions('segmentarr')).toEqual([
-            '-flush_packets', '1',
-            '-max_delay', '100000',
-            '-max_muxing_queue_size', '4096',
+    it('uses a bounded muxing queue without changing Discord output format', () => {
+        expect(profileOutputOptions('iptv-resilience')).toEqual([
+            '-max_muxing_queue_size', '2048',
         ]);
     });
 
-    it('parses the documented custom FFmpeg arguments as whitespace-separated pairs', () => {
-        expect(parseCustomFfmpegArgs(
-            '-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1 -max_delay 100000 -max_interleave_delta 0 -max_muxing_queue_size 4096 -threads 0'
-        )).toEqual([
-            '-fflags', '+discardcorrupt+genpts+nobuffer',
-            '-flush_packets', '1',
-            '-max_delay', '100000',
-            '-max_interleave_delta', '0',
-            '-max_muxing_queue_size', '4096',
-            '-threads', '0',
-        ]);
+});
+
+
+describe('Discord encoder presets', () => {
+    it('uses fast encoding for resilience, the fastest preset for low latency, and medium for quality', () => {
+        expect(profileEncoderPreset('default')).toBe('veryfast');
+        expect(profileEncoderPreset('smooth')).toBe('veryfast');
+        expect(profileEncoderPreset('iptv-resilience')).toBe('veryfast');
+        expect(profileEncoderPreset('low-latency')).toBe('ultrafast');
+        expect(profileEncoderPreset('quality')).toBe('medium');
     });
 
-    it('rejects unapproved custom options', () => {
-        expect(() => parseCustomFfmpegArgs('-i file.mp4')).toThrow(/unsupported option/);
+    it('does not apply IPTV reconnect behavior to on-demand sources', () => {
+        expect(profileInputOptions('iptv-resilience', 'media')).toEqual([]);
+        expect(profileInputOptions('smooth', 'media')).toEqual([]);
     });
 });
