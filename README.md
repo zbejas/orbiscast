@@ -27,7 +27,7 @@ Each media source adds a virtual on-demand channel. When selected in Discord it 
 | FFmpeg on `PATH` | Must include `libzmq` for the `azmq` audio filter used by the streaming library. Debian's `ffmpeg` package includes it. Static builds bundled with `node-av` do not. |
 | A Discord bot token and a Discord user token | The bot exposes slash commands. The user token performs the actual voice stream. |
 | An IPTV M3U playlist | One or more sources. XMLTV is optional. |
-| A Plex server and token, or a Jellyfin server and API key, or an Emby server and API key | Optional. Required only for on-demand playback from that source. |
+| A Plex server and token, a Jellyfin server and API key, or an Emby server and API key | Optional. Required only for on-demand playback from that source. |
 | A recent glibc for Docker | `node-datachannel` needs GLIBC 2.38+. The provided image uses `node:22-trixie-slim`. |
 
 ## Quick start with Docker
