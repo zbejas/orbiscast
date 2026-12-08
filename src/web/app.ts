@@ -798,7 +798,7 @@ export function createApp(services: AppServices) {
                 group: channel.groupTitle,
                 url: channel.streamUrl,
             },
-            { guildId: input.guildId, voiceChannelId }
+            { guildId: input.guildId, voiceChannelId: voiceChannel.id }
         );
         res.status(result.ok ? 200 : 409).json(result);
     });
