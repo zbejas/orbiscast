@@ -127,14 +127,14 @@ export const mediaSources = sqliteTable(
     'media_sources',
     {
         id: integer('id').primaryKey({ autoIncrement: true }),
-        kind: text('kind', { enum: ['plex', 'jellyfin'] }).notNull(),
+        kind: text('kind', { enum: ['plex', 'jellyfin', 'emby'] }).notNull(),
         name: text('name').notNull(),
         baseUrl: text('base_url').notNull(),
         tokenEncrypted: text('token_encrypted').notNull().default(''),
         tokenLast4: text('token_last4').notNull().default(''),
-        /** Stable per-source identifier used for Plex clients and Jellyfin devices. */
+        /** Stable per-source identifier used by media server clients. */
         clientIdentifier: text('client_identifier').notNull().default(''),
-        /** Jellyfin user id used for user-scoped metadata and playback. */
+        /** Media server user id used for user-scoped metadata and playback. */
         userId: text('user_id'),
         userName: text('user_name'),
         channelName: text('channel_name').notNull(),

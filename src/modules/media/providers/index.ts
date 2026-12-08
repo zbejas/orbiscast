@@ -1,6 +1,7 @@
 import type { MediaSourceRecord } from '../../database/repo';
 import { PlexProvider } from './plex';
 import { JellyfinProvider } from './jellyfin';
+import { EmbyProvider } from './emby';
 import type { MediaProvider } from '../types';
 
 /**
@@ -11,6 +12,14 @@ import type { MediaProvider } from '../types';
  * @returns Provider implementation
  */
 export function createMediaProvider(source: MediaSourceRecord, token: string): MediaProvider {
+    if (source.kind === 'emby') {
+        return new EmbyProvider({
+            baseUrl: source.baseUrl,
+            token,
+            clientIdentifier: source.clientIdentifier,
+            userId: source.userId,
+        });
+    }
     if (source.kind === 'jellyfin') {
         return new JellyfinProvider({
             baseUrl: source.baseUrl,

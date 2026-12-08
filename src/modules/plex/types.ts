@@ -52,6 +52,7 @@ export interface PlexItem {
     /** Absolute thumbnail URL. It contains the server token, so treat it as a secret. */
     thumbUrl: string | null;
     summary: string | null;
+    genres?: string[];
     index: number | null;
     parentIndex: number | null;
     leafCount: number | null;

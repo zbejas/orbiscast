@@ -512,6 +512,7 @@ export class PlexClient {
             durationMs: toNumber(raw.duration),
             thumbUrl: ratingKey ? this.thumbnailUrl(ratingKey) : null,
             summary: raw.summary ?? null,
+            genres: tagNames(raw.Genre),
             index: toNumber(raw.index),
             parentIndex: toNumber(raw.parentIndex),
             leafCount: toNumber(raw.leafCount),
