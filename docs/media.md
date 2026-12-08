@@ -161,7 +161,7 @@ The FFmpeg settings page exposes fixed OrbisCast presets only. IPTV and on-deman
 - **Quality:** medium-speed H.264 encoding for higher image quality when CPU headroom is available.
 - **IPTV Resilience:** deeper live-source probing, timestamp repair, corrupt-packet handling, longer I/O timeout, and HTTP reconnect attempts. It does not pretend to provide HLS segment stitching or MPEG-TS timeline reconstruction.
 
-All profiles target Discord's H.264 Go Live pipeline. Custom FFmpeg commands are not exposed. The existing on-demand stall watchdog and source-recovery logic remains responsible for recovering stalled provider sessions.
+All profiles target Discord's H.264 Go Live pipeline. Custom FFmpeg commands are not exposed. Stream-copy mode bypasses the encoder and cannot repair non-compliant sources; the streaming library requires keyframes about every second and no B-frames for reliable no-transcode playback, so transcoding should remain enabled unless the source is known to meet those constraints. The existing on-demand stall watchdog and source-recovery logic remains responsible for recovering stalled provider sessions.
 
 ## Stream recovery
 
