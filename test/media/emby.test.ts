@@ -200,11 +200,25 @@ describe('Emby provider', () => {
         expect(url.pathname).toContain('/Videos/movie-1/master.m3u8');
         expect(url.searchParams.get('StartTimeTicks')).toBe('600000000');
         expect(url.searchParams.get('VideoBitRate')).toBe('8000000');
-        expect(url.searchParams.get('AudioBitRate')).toBe('192000');
+        expect(url.searchParams.get('AudioCodec')).toBe('copy');
+        expect(url.searchParams.get('AllowAudioStreamCopy')).toBe('true');
         expect(url.searchParams.get('MaxAudioChannels')).toBe('2');
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+
+        const direct = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 0,
+            sessionId: randomUUID(),
+        });
+        const directUrl = new URL(direct.url);
+        expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
+        expect(directUrl.searchParams.get('Static')).toBe('true');
+        expect(directUrl.searchParams.has('VideoCodec')).toBe(false);
+        expect(directUrl.searchParams.has('AudioCodec')).toBe(false);
 
         const fetchMock = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response('', { status: 204 }));
         vi.stubGlobal('fetch', fetchMock);
