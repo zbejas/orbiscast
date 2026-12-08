@@ -116,8 +116,8 @@ export interface EmbyServerInfo {
 /**
  * A small Emby client for the endpoints OrbisCast needs.
  *
- * Requests use the Emby 12 `Authorization: MediaBrowser Token="..."`
- * header. The token is never put in a returned URL or a log line.
+ * Requests use Emby's MediaBrowser authorization header and API-key header.
+ * The token is never put in a returned URL or a log line.
  */
 export class EmbyClient {
     private readonly baseUrl: string;
