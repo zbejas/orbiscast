@@ -4,7 +4,7 @@ Guidance for AI coding agents and humans working in this repository.
 
 ## What this is
 
-OrbisCast is a Discord bot that streams IPTV channels and on-demand Plex or Jellyfin media into Discord voice channels. A browser WebUI manages configuration, IPTV curation, the EPG, media sources, Discord permissions, streaming settings, logs, and optional authentication.
+OrbisCast is a Discord bot that streams IPTV channels and on-demand Plex, Jellyfin, or Emby media into Discord voice channels. A browser WebUI manages configuration, IPTV curation, the EPG, media sources, Discord permissions, streaming settings, logs, and optional authentication.
 
 It uses a **bot token** for slash commands and a **user (self-bot) token** for the actual video stream. Discord does not allow regular bots to send video.
 
@@ -29,7 +29,7 @@ It uses a **bot token** for slash commands and a **user (self-bot) token** for t
 - Node.js >= 22.12
 - FFmpeg on `PATH`, built with **libzmq** for the `azmq` audio filter. Debian's `ffmpeg` package has it. Static builds bundled with `node-av` do not.
 - Docker base image must be glibc-based and recent. `node:22-trixie-slim` is used because `node-datachannel` needs GLIBC 2.38+.
-- At least one IPTV M3U playlist for IPTV, and a Plex or Jellyfin server for on-demand playback.
+- At least one IPTV M3U playlist for IPTV, and a Plex, Jellyfin, or Emby server for on-demand playback.
 
 ## Repository layout
 
@@ -73,7 +73,7 @@ src/
       auth-proxy.ts              Loopback proxy that injects provider headers
       quality.ts                 Shared quality presets
       resume.ts                  Resume thresholds and saved-position clamping
-      providers/                 Plex and Jellyfin adapters
+      providers/                 Plex, Jellyfin, and Emby adapters
     plex/
       client.ts                  Plex Media Server HTTP client
       transcode.ts               HLS transcode URL and subtitle selection
@@ -188,7 +188,7 @@ iptv | media -> idle on stop, natural end, or queue end
 
 ## Media sources
 
-- `MediaService` owns every Plex and Jellyfin source, the shared queue, playback, pause, seek, subtitle switching, saved history, and the placeholder.
+- `MediaService` owns every Plex, Jellyfin, and Emby source, the shared queue, playback, pause, seek, subtitle switching, saved history, and the placeholder.
 - `media_history` stores one resume row per `(source_id, item_id)`. Progress is saved every 15 seconds and on pause, seek, stop, skip, end, and shutdown. Deleting a source cascades its history.
 - `resolveResumePosition` skips completed items, short starts, and the end guard. Never resume a finished item without clearing its completed flag.
 - `setSubtitleMode` rebuilds the provider source at the current position and swaps it into the live Discord stream. It updates both the queue row and the history row. Only one source swap runs at a time.
@@ -201,8 +201,8 @@ iptv | media -> idle on stop, natural end, or queue end
 - The legacy `plex_libraries`, `plex_queue_items`, and `settings.plex` rows are migrated once when no media source exists.
 - `PlexProvider` and `JellyfinProvider` implement the shared `MediaProvider` contract. Keep provider-specific HTTP, transcode URLs, and stream mapping inside those adapters.
 - The Discord re-encode fits a 1920x1080 box (`discordHeightForQuality`, then `buildScaleFilter`) without upscaling either dimension. A 4K preset is a provider resolution only; the app downscales it because the software encoder cannot sustain 4K. Do not return to `scale=-2:height`, which upscaled 1920x800 content to 2592x1080.
-- On-demand media keeps FFmpeg's input buffering. Do not pass `-re` or the low-latency input options to Plex or Jellyfin playback: they starve the demuxer read-ahead and freeze the picture while audio continues. The low-latency options are for live IPTV.
-- `AuthProxy` injects Plex or Jellyfin headers on loopback. Never put a provider token in an FFmpeg URL.
+- On-demand media keeps FFmpeg's input buffering. Do not pass `-re` or the low-latency input options to Plex, Jellyfin, or Emby playback: they starve the demuxer read-ahead and freeze the picture while audio continues. The low-latency options are for live IPTV.
+- `AuthProxy` injects Plex, Jellyfin, or Emby headers on loopback. Never put a provider token in an FFmpeg URL.
 - Jellyfin rejects `StartTimeTicks` on segment requests. The proxy strips it from non-manifest requests.
 - Thumbnails go through `/api/media/thumb/:sourceId/:itemId`. Never send a provider URL with a token to the browser.
 - The placeholder timers are per source: idle timeout and empty-channel grace.
@@ -217,7 +217,7 @@ iptv | media -> idle on stop, natural end, or queue end
 - SSE endpoints: `/api/events` for playback, sources, Discord, queue, history, and settings; `/api/logs/stream` for log lines.
 - The WebUI uses native `<dialog>`, `popover="manual"` toasts, semantic tables, and responsive container queries. Read `PRODUCT.md` and `.impeccable/surfaces/webui.md` before UI work.
 - The Media page selects sources with draggable tabs. The order lives in `settings.ui.mediaSourceOrder`; the first tab is the default. Keep drag, arrow-button, and Alt plus arrow reordering in sync.
-- `/media/sources` manages Plex and Jellyfin sources and libraries with inline forms. Do not reintroduce source or library dialogs on the Media page.
+- `/media/sources` manages Plex, Jellyfin, and Emby sources and libraries with inline forms. Do not reintroduce source or library dialogs on the Media page.
 
 ## Environment variables
 
@@ -238,13 +238,13 @@ No required variables. `PORT` is optional. `DATA_DIR` is not read; use `--data-d
 - `test/plex/` covers the Plex client and transcode builder with synthetic fixtures. `test/media/` covers the provider contract, resume thresholds, Jellyfin mapping, and media queue behavior.
 - `test/auth/` covers Better Auth sign-up, sign-in, sessions, and validation.
 - Playwright should seed data through the API and use `--test-mode`. Real Discord and media servers are manual acceptance tests.
-- A full manual acceptance pass needs a real guild, a real voice channel, a real IPTV source, and a real Plex or Jellyfin library. Transcode sessions and subtitles must be checked on the server.
+- A full manual acceptance pass needs a real guild, a real voice channel, a real IPTV source, and a real Plex, Jellyfin, or Emby library. Transcode sessions and subtitles must be checked on the server.
 
 ## Known issues
 
 - **ZMQ port 42069:** `discord-video-stream` binds a ZMQ socket for volume control. Only one OrbisCast stream can run per host. Another process using 42069 makes FFmpeg fail with `Address already in use`. Run OrbisCast in its own container and do not expose 42069.
 - **Image subtitles:** Some Plex image tracks have no stream index and cannot be burned. They appear in the picker as unavailable. Jellyfin image subtitles work when the server can burn them.
-- **Provider transcode 400:** Plex or Jellyfin can reject a transcode for an unsupported file or while the transcoder is unhealthy. Try another item, quality, or with subtitles off.
+- **Provider transcode 400:** Plex, Jellyfin, or Emby can reject a transcode for an unsupported file or while the transcoder is unhealthy. Try another item, quality, or with subtitles off.
 - **Jellyfin seek:** Segment requests reject `StartTimeTicks`; the proxy strips it. Keep that behavior.
 - **`node-av` / `node-datachannel`:** Native bindings need a recent glibc. Alpine and `bookworm` fail. Use `node:22-trixie-slim`.
 - **`tsx` and `unicorn-magic`:** `package.json` overrides `unicorn-magic` to `^0.4.1` because the older conditional exports are import-only. Keep the override until `npm-run-path` updates.

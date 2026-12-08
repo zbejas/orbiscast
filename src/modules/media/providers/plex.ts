@@ -234,6 +234,7 @@ export class PlexProvider implements MediaProvider {
             year: item.year,
             durationMs: item.durationMs,
             summary: item.summary,
+            genres: item.genres ?? [],
         };
     }
 

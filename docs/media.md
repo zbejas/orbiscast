@@ -2,7 +2,7 @@
 
 ## Overview
 
-OrbisCast treats Plex and Jellyfin as on-demand media sources. Each configured source owns a virtual Discord channel. Selecting that channel joins voice and plays the OrbisCast placeholder. Real content starts from the WebUI queue. The queue is global, but every entry points at the source that provided it.
+OrbisCast treats Plex, Jellyfin, and Emby as on-demand media sources. The Emby adapter mirrors the Jellyfin provider contract while using Emby's documented `/emby` API root, `X-Emby-Token` authentication, HLS parameter names, and active-encoding cleanup endpoint. Each configured source owns a virtual Discord channel. Selecting that channel joins voice and plays the OrbisCast placeholder. Real content starts from the WebUI queue. The queue is global, but every entry points at the source that provided it.
 
 Older databases stored one Plex server in the `settings` table. On first boot, `MediaService` copies the legacy Plex settings, libraries, and queue into a normal media source. New installs add sources on the Media sources page at `/media/sources`.
 
@@ -150,6 +150,10 @@ Plex needs its `X-Plex-*` headers and Jellyfin needs its `Authorization` header.
 - Jellyfin can take 15 to 20 seconds to produce the first HLS segment for a 4K source. The Discord stream shows black until that first frame arrives.
 
 Plex builds `/video/:/transcode/universal/start.m3u8` with `path`, `mediaIndex`, `partIndex`, `protocol=hls`, `directPlay=0`, `directStream=0`, `subtitles=burn`, `videoResolution`, `videoBitrate`, `maxVideoBitrate`, `offset`, and `session`. Jellyfin builds `/Videos/{itemId}/master.m3u8` with the quality, subtitle, seek, and session parameters.
+
+## Stream recovery
+
+On-demand playback monitors the demuxed video and audio packet streams. If either stream stops delivering packets for 30 seconds, OrbisCast attempts up to two provider transcode restarts at the last estimated playback position while preserving the existing Discord stream connection. Recovery is disabled while paused or while a seek/subtitle source swap is already running. If recovery fails, playback exits with a specific stall error rather than remaining connected to a frozen stream indefinitely. Media source initialization also has a 60-second demux timeout.
 
 ## Pause and resume
 

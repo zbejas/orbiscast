@@ -174,6 +174,39 @@ describe('API', () => {
         expect(groups.body.groups).toEqual(['News', 'Sports']);
     });
 
+    it('applies saved group visibility to channels added by later playlist refreshes', async () => {
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Dispatcharr', playlistUrl: 'http://example.com/dispatcharr.m3u' })
+            .expect(201);
+
+        replaceSourceChannels(connection.db, source.body.id, [
+            { stableKey: 'early-1', name: 'Early One', streamUrl: 'http://example.com/1', groupTitle: 'Sports' },
+            { stableKey: 'early-2', name: 'Early Two', streamUrl: 'http://example.com/2', groupTitle: 'Sports' },
+        ]);
+
+        const initialGroups = await request(app).get('/api/channels/group-visibility').expect(200);
+        expect(initialGroups.body.groups).toEqual([
+            expect.objectContaining({ sourceId: source.body.id, group: 'Sports', visible: false, channelCount: 2 }),
+        ]);
+
+        await request(app)
+            .patch('/api/channels/group-visibility')
+            .send({ sourceId: source.body.id, group: 'Sports', visible: true })
+            .expect(200);
+
+        // Simulate Dispatcharr's later playlist: the old events are gone and new
+        // channels are active. The saved group selection should carry forward.
+        replaceSourceChannels(connection.db, source.body.id, [
+            { stableKey: 'late-1', name: 'Late One', streamUrl: 'http://example.com/3', groupTitle: 'Sports' },
+            { stableKey: 'late-2', name: 'Late Two', streamUrl: 'http://example.com/4', groupTitle: 'Sports' },
+        ]);
+
+        const visible = await request(app).get('/api/channels?visible=true').expect(200);
+        expect(visible.body.items.map((channel: { name: string }) => channel.name)).toEqual(['Late One', 'Late Two']);
+        expect(visible.body.items.every((channel: { visible: boolean }) => channel.visible)).toBe(true);
+    });
+
     it('serves a day of guide data in milliseconds', async () => {
         const source = await request(app)
             .post('/api/sources')

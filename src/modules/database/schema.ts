@@ -20,7 +20,7 @@ export const iptvSources = sqliteTable('iptv_sources', {
     playlistUrl: text('playlist_url').notNull(),
     xmltvUrl: text('xmltv_url'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-    refreshMinutes: integer('refresh_minutes').notNull().default(1440),
+    refreshMinutes: integer('refresh_minutes').notNull().default(240),
     lastRefreshedAt: integer('last_refreshed_at'),
     lastError: text('last_error'),
     createdAt: integer('created_at').notNull(),
@@ -55,6 +55,22 @@ export const channels = sqliteTable(
         index('channels_visible_idx').on(table.visible),
         index('channels_source_idx').on(table.sourceId),
     ]
+);
+
+/**
+ * Persisted visibility selection for an IPTV group. Channel rows are rebuilt
+ * from the live playlist, so visibility belongs to the group, not channel IDs.
+ */
+export const iptvGroupVisibility = sqliteTable(
+    'iptv_group_visibility',
+    {
+        id: integer('id').primaryKey({ autoIncrement: true }),
+        sourceId: integer('source_id').notNull().references(() => iptvSources.id, { onDelete: 'cascade' }),
+        groupTitle: text('group_title').notNull(),
+        visible: integer('visible', { mode: 'boolean' }).notNull().default(false),
+        updatedAt: integer('updated_at').notNull(),
+    },
+    table => [uniqueIndex('iptv_group_visibility_source_group_idx').on(table.sourceId, table.groupTitle)]
 );
 
 /**
@@ -111,14 +127,14 @@ export const mediaSources = sqliteTable(
     'media_sources',
     {
         id: integer('id').primaryKey({ autoIncrement: true }),
-        kind: text('kind', { enum: ['plex', 'jellyfin'] }).notNull(),
+        kind: text('kind', { enum: ['plex', 'jellyfin', 'emby'] }).notNull(),
         name: text('name').notNull(),
         baseUrl: text('base_url').notNull(),
         tokenEncrypted: text('token_encrypted').notNull().default(''),
         tokenLast4: text('token_last4').notNull().default(''),
-        /** Stable per-source identifier used for Plex clients and Jellyfin devices. */
+        /** Stable per-source identifier used by media server clients. */
         clientIdentifier: text('client_identifier').notNull().default(''),
-        /** Jellyfin user id used for user-scoped metadata and playback. */
+        /** Media server user id used for user-scoped metadata and playback. */
         userId: text('user_id'),
         userName: text('user_name'),
         channelName: text('channel_name').notNull(),

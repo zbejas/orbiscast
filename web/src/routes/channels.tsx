@@ -32,10 +32,12 @@ import {
 } from '@/components';
 import {
     useBulkChannelVisibility,
+    useChannelGroupVisibility,
     useChannels,
     useMediaChannels,
     usePlayback,
     useSetChannelVisibility,
+    useSetChannelGroupVisibility,
     useSources,
 } from '@/lib/hooks';
 import type { ChannelVisibilityFilter } from '@/lib/types';
@@ -74,6 +76,8 @@ export default function ChannelsPage() {
     const sources = useSources();
     const channels = useChannels(query);
     const setVisible = useSetChannelVisibility();
+    const groupVisibility = useChannelGroupVisibility(sourceId === 'all' ? undefined : sourceId);
+    const setGroupVisibility = useSetChannelGroupVisibility();
     const bulk = useBulkChannelVisibility();
     const playback = usePlayback();
     const mediaChannels = useMediaChannels();
@@ -180,7 +184,7 @@ export default function ChannelsPage() {
             header: 'Channel',
             cell: (channel) => (
                 <div className="flex items-center gap-3">
-                    <ChannelMark name={channel.name} size="sm" />
+                    <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                     <div className="min-w-0">
                         <p className="truncate font-medium text-text">{channel.name}</p>
                         <p className="truncate text-[11px] text-text-muted">{channel.group ?? 'Ungrouped'}</p>
@@ -273,6 +277,45 @@ export default function ChannelsPage() {
                 }
             />
             <div className="mx-auto w-full max-w-[1600px] space-y-5 p-3 sm:p-5 xl:p-6">
+                <section className="rounded-[28px] border border-border/60 bg-surface p-4">
+                    <div className="mb-3">
+                        <h2 className="text-sm font-semibold text-text">IPTV group visibility</h2>
+                        <p className="mt-1 text-xs text-text-muted">
+                            Enable a group once. Channels currently available in Dispatcharr are shown automatically, and the selection carries over as its lineup changes.
+                        </p>
+                    </div>
+                    {groupVisibility.isPending ? (
+                        <p className="text-xs text-text-muted">Loading groups…</p>
+                    ) : groupVisibility.data?.groups.length ? (
+                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                            {groupVisibility.data.groups.map((item) => (
+                                <div key={`${item.sourceId}:${item.group}`} className="flex items-center justify-between gap-3 rounded-2xl border border-border/50 bg-raised/40 px-3 py-2.5">
+                                    <div className="min-w-0">
+                                        <p className="truncate text-sm font-medium text-text">{item.group}</p>
+                                        <p className="text-[11px] text-text-muted">{item.sourceName} · {formatCount(item.channelCount)} available</p>
+                                    </div>
+                                    <Switch
+                                        aria-label={`Show group ${item.group}`}
+                                        checked={item.visible}
+                                        disabled={setGroupVisibility.isPending}
+                                        onChange={(event) => setGroupVisibility.mutate(
+                                            { sourceId: item.sourceId, group: item.group, visible: event.target.checked },
+                                            {
+                                                onError: (error) => toast({
+                                                    title: 'Group visibility did not change',
+                                                    description: errorMessage(error),
+                                                    tone: 'error',
+                                                }),
+                                            }
+                                        )}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="text-xs text-text-muted">Groups appear here after an IPTV playlist has been imported.</p>
+                    )}
+                </section>
                 {mediaList.length > 0 ? (
                     <div className="grid gap-3 md:grid-cols-2">
                         {mediaList.map((channel) => (

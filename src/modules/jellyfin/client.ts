@@ -92,6 +92,7 @@ export interface JellyfinItem {
     year: number | null;
     durationMs: number | null;
     summary: string | null;
+    genres: string[];
 }
 
 /** A normalized Jellyfin item with media streams. */
@@ -440,7 +441,7 @@ export class JellyfinClient {
 }
 
 /** The item fields requested from Jellyfin list endpoints. */
-const ITEM_FIELDS = 'Overview,ProductionYear,RunTimeTicks,SeriesId,SeasonId,ParentId,ImageTags';
+const ITEM_FIELDS = 'Overview,ProductionYear,RunTimeTicks,SeriesId,SeasonId,ParentId,ImageTags,Genres';
 /** The item types browsable from a library. */
 const ITEM_TYPES = 'Movie,Series';
 
@@ -467,6 +468,7 @@ export function normalizeJellyfinItem(raw: JellyfinRawItem, libraryKey: string):
         year: toFiniteNumber(raw.ProductionYear),
         durationMs: ticksToMs(raw.RunTimeTicks),
         summary: raw.Overview ?? null,
+        genres: normalizeGenres(raw.Genres),
     };
 }
 
@@ -513,6 +515,11 @@ function normalizeItemType(value: string | undefined): JellyfinItem['type'] {
     if (value === 'Season') return 'season';
     if (value === 'Episode') return 'episode';
     throw new JellyfinError(`Unsupported Jellyfin item type: ${value ?? 'missing'}`, 'MALFORMED_RESPONSE');
+}
+
+function normalizeGenres(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.filter((genre): genre is string => typeof genre === 'string').map(genre => genre.trim()).filter(Boolean))];
 }
 
 function normalizeLibraryType(value: string | undefined): MediaLibraryType {

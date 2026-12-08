@@ -125,7 +125,7 @@ export type MediaSourceUpdateInput = Partial<Omit<MediaSourceInput, 'kind'>> & {
 /**
  * Multi-source media browsing, queue, and playback.
  *
- * One instance owns every configured Plex and Jellyfin source. It implements
+ * One instance owns every configured Plex, Jellyfin, and Emby source. It implements
  * the PlaybackEngine's media provider contract so the WebUI, Discord commands,
  * and the shared queue all see one playback state.
  */
@@ -243,12 +243,12 @@ export class MediaService implements MediaPlaybackProvider {
         const secret = this.settings.encodeSecret(token);
         const row = createMediaSource(this.db, {
             kind: input.kind,
-            name: input.name.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            name: input.name.trim() || (input.kind === 'emby' ? 'Emby' : input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
             baseUrl: input.serverUrl.trim(),
             tokenEncrypted: secret.encrypted,
             tokenLast4: secret.last4,
             clientIdentifier: randomUUID(),
-            channelName: input.channelName.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            channelName: input.channelName.trim() || (input.kind === 'emby' ? 'Emby' : input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
             idleMinutes: input.idleMinutes,
             emptyGraceSeconds: input.emptyGraceSeconds,
             defaultQuality: input.defaultQuality,
@@ -356,7 +356,7 @@ export class MediaService implements MediaPlaybackProvider {
                     type: library.type,
                 }))
             );
-            if (source.kind === 'jellyfin') {
+            if (source.kind === 'jellyfin' || source.kind === 'emby') {
                 updateMediaSource(this.db, id, {
                     userId: info.userId,
                     userName: info.userName,
@@ -1376,6 +1376,44 @@ export class MediaService implements MediaPlaybackProvider {
         this.emitHistory();
     }
 
+    /** Restart a stalled provider transcode at its last estimated position. */
+    private async recoverStalledPlayback(current: CurrentPlayback, stalledForMs: number): Promise<boolean> {
+        if (this.current !== current || this.paused || this.restartInFlight) return false;
+        this.restartInFlight = true;
+        const oldStop = current.stopSession;
+        const sessionId = randomUUID();
+        let prepared: PreparedPlayback | null = null;
+        try {
+            const duration = this.currentDuration(current);
+            const estimated = Math.max(current.positionSeconds, this.currentPosition(current) - stalledForMs / 1000 - 1);
+            const position = duration ? Math.min(estimated, Math.max(0, duration / 1000 - 1)) : estimated;
+            prepared = await this.preparePlayback(current, position, sessionId);
+            if (this.current !== current || this.paused) {
+                await prepared.stop();
+                return false;
+            }
+            if (!(await replaceMediaStreamingSource(prepared.url))) {
+                await prepared.stop();
+                return false;
+            }
+            current.sessionId = sessionId;
+            current.url = prepared.url;
+            current.stopSession = prepared.stop;
+            current.positionSeconds = position;
+            current.startedAt = Date.now();
+            this.playback.setMediaProgress(Math.round(position * 1000), duration);
+            await oldStop();
+            logger.info('Recovered stalled media playback at ' + Math.floor(position) + 's');
+            return true;
+        } catch (error) {
+            await prepared?.stop();
+            logger.warn('Could not recover stalled media playback: ' + redactSecrets(error instanceof Error ? error.message : String(error)));
+            return false;
+        } finally {
+            this.restartInFlight = false;
+        }
+    }
+
     private async runCurrent(token: number): Promise<void> {
         const current = this.current;
         if (!current) return;
@@ -1388,6 +1426,7 @@ export class MediaService implements MediaPlaybackProvider {
             },
             {
                 maxHeight: discordHeightForQuality(current.quality),
+                onStall: stalledForMs => this.recoverStalledPlayback(current, stalledForMs),
             }
         );
         if (token !== this.runToken) {
@@ -1822,6 +1861,7 @@ export class MediaService implements MediaPlaybackProvider {
             durationMs: item.durationMs,
             thumbUrl: this.proxyThumb(sourceId, item.itemId),
             summary: item.summary,
+            genres: item.genres ?? [],
         };
     }
 
@@ -1955,7 +1995,7 @@ export class MediaService implements MediaPlaybackProvider {
 }
 
 function labelFor(kind: MediaSourceKind): string {
-    return kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
+    return kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
 }
 
 function resolveSubtitleStreamIndex(streams: MediaStream[], mode: string | number): number | null {

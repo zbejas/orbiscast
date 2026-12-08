@@ -240,6 +240,15 @@ export const api = {
                 body: JSON.stringify({ ids, visible }),
             }),
         media: () => request<ChannelDto[]>('/channels/media'),
+        groupVisibility: (sourceId?: number) =>
+            request<{ groups: Array<{ sourceId: number; sourceName: string; group: string; visible: boolean; channelCount: number }> }>(
+                `/channels/group-visibility${sourceId ? `?sourceId=${sourceId}` : ''}`
+            ),
+        setGroupVisibility: (sourceId: number, group: string, visible: boolean) =>
+            request<{ changed: number }>(`/channels/group-visibility`, {
+                method: 'PATCH',
+                body: JSON.stringify({ sourceId, group, visible }),
+            }),
     },
 
     guide: {

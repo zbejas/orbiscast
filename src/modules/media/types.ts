@@ -24,6 +24,7 @@ export interface MediaItem {
     year: number | null;
     durationMs: number | null;
     summary: string | null;
+    genres?: string[];
 }
 
 /** A playable subtitle or audio stream. */

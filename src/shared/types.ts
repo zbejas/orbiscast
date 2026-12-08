@@ -1,6 +1,6 @@
 export type PlaybackMode = 'idle' | 'placeholder' | 'iptv' | 'media';
 
-export type MediaSourceKind = 'plex' | 'jellyfin';
+export type MediaSourceKind = 'plex' | 'jellyfin' | 'emby';
 
 export type MediaQuality = '720p-4' | '1080p-8' | '1080p-12' | '4k-20';
 
@@ -65,7 +65,7 @@ export interface ChannelDto {
     group: string | null;
     tvgId: string | null;
     visible: boolean;
-    kind: 'iptv' | 'plex' | 'jellyfin';
+    kind: 'iptv' | 'plex' | 'jellyfin' | 'emby';
     nowPlaying: string | null;
     next: string | null;
 }
@@ -169,6 +169,7 @@ export interface MediaItemDto {
     durationMs: number | null;
     thumbUrl: string | null;
     summary: string | null;
+    genres?: string[];
 }
 
 /** One page of a paginated media library browse. */
@@ -268,6 +269,10 @@ export interface SettingsDto {
         minimizeLatency: boolean;
         disableTranscode: boolean;
         defaultStreamTimeout: number;
+        /** Send @everyone when an IPTV or on-demand stream starts. */
+        announcePlaybackStarts: boolean;
+        /** Discord text-channel snowflake used for stream-start announcements. */
+        announcementChannelId: string;
     };
     playback: {
         /** Queue the next episode when the current one ends. */

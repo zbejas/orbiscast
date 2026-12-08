@@ -36,7 +36,7 @@ import { ProgrammeEmbedProcessor } from '../embeds/programme';
 import { formatChannelLabel } from '../../utils/channels';
 import { StreamerOnboarding } from '../setup/onboarding';
 import { buildBotInviteUrl } from '../setup/invite';
-import type { ConnectionState, DiscordStatusDto, GuildDto } from '../../shared/types';
+import type { ConnectionState, DiscordStatusDto, GuildDto, PlaybackStateDto } from '../../shared/types';
 import type { ProgrammeEntry } from '../../interfaces/iptv';
 
 const logger = getLogger();
@@ -68,6 +68,8 @@ export class DiscordService {
     private applicationId: string | null = null;
     private streamerJoinUnsubscribe: (() => void) | null = null;
     private readonly onboarding: StreamerOnboarding;
+    private lastAnnouncedPlaybackKey: string | null = null;
+    private readonly pendingPlaybackAnnouncements = new Set<string>();
 
     constructor(
         private readonly db: Db,
@@ -80,6 +82,7 @@ export class DiscordService {
             getClient: () => this.client,
             notify: () => this.emit(),
         });
+        this.events.on('playback', this.handlePlaybackAnnouncement);
     }
 
     /**
@@ -740,6 +743,65 @@ export class DiscordService {
             return false;
         }
         return member?.roles?.cache?.some(role => stored.allowedRoleIds.includes(role.id)) ?? false;
+    }
+
+    private readonly handlePlaybackAnnouncement = (state: PlaybackStateDto): void => {
+        if (state.mode !== 'iptv' && state.mode !== 'media') {
+            this.lastAnnouncedPlaybackKey = null;
+            return;
+        }
+        const key = `${state.mode}:${state.guildId ?? ''}:${state.startedAt ?? ''}:${state.queueItemId ?? state.title ?? ''}`;
+        if (key === this.lastAnnouncedPlaybackKey || this.pendingPlaybackAnnouncements.has(key)) {
+            return;
+        }
+        this.pendingPlaybackAnnouncements.add(key);
+        void this.announcePlaybackStart(state, key);
+    };
+
+    /**
+     * Announces each newly started IPTV or on-demand stream in the configured
+     * guild text channel. Mentions are deliberately limited to @everyone.
+     */
+    private async announcePlaybackStart(state: PlaybackStateDto, key: string): Promise<void> {
+        try {
+            const client = this.client;
+            if (!client?.isReady() || !state.guildId) return;
+            const streamSettings = this.settings.getStream();
+            if (!streamSettings.announcePlaybackStarts) return;
+            const channelId = streamSettings.announcementChannelId.trim();
+            if (!channelId) {
+                logger.warn('Playback announcements are enabled but no Discord text-channel ID is configured');
+                return;
+            }
+            const guild = client.guilds.cache.get(state.guildId);
+            if (!guild) return;
+            const channel = await guild.channels.fetch(channelId).catch(() => null);
+            if (!channel || !channel.isTextBased() || !channel.isSendable()) {
+                logger.warn(`Cannot announce playback: configured channel ${channelId} is not a sendable text channel in guild ${guild.id}`);
+                return;
+            }
+            const member = guild.members.me;
+            if (!member) return;
+            const permissions = channel.permissionsFor(member);
+            if (!permissions?.has(PermissionFlagsBits.SendMessages) ||
+                !permissions.has(PermissionFlagsBits.MentionEveryone)) {
+                logger.warn(`Cannot announce playback in channel ${channel.id}: missing Send Messages or Mention Everyone permission`);
+                return;
+            }
+            const title = state.title?.trim() || (state.mode === 'iptv' ? 'IPTV channel' : 'on-demand media');
+            const message = state.mode === 'iptv'
+                ? `@everyone 📺 **${title}** is now live.`
+                : `@everyone 🎬 **${title}** is now playing.`;
+            await channel.send({
+                content: message,
+                allowedMentions: { parse: ['everyone'] },
+            });
+            this.lastAnnouncedPlaybackKey = key;
+        } catch (error) {
+            logger.warn(`Playback start announcement failed: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            this.pendingPlaybackAnnouncements.delete(key);
+        }
     }
 
     private emit(): void {

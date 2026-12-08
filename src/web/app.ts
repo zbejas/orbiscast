@@ -15,6 +15,8 @@ import {
     getGuildSettings,
     getSource,
     listChannelGroups,
+    listChannelGroupSettings,
+    setChannelGroupVisibility,
     listSources,
     listVisibleChannels,
     queryChannels,
@@ -34,6 +36,7 @@ import { AuthSetupError, AuthValidationError } from '../modules/auth/setup';
 import { AuthenticationRequiredError } from '../modules/auth';
 import { PlexError } from '../modules/plex';
 import { JellyfinError } from '../modules/jellyfin/client';
+import { EmbyError } from '../modules/emby/client';
 import { isAPIError } from 'better-auth/api';
 import type { AuthAdapter } from './auth';
 import type { MediaQuality, PlaybackStateDto, QueueItemDto } from '../shared/types';
@@ -105,7 +108,7 @@ const subtitleModeSchema = z
 
 const mediaSourceSchema = z
     .object({
-        kind: z.enum(['plex', 'jellyfin']),
+        kind: z.enum(['plex', 'jellyfin', 'emby']),
         name: z.string().min(1).max(120),
         serverUrl: urlSchema,
         token: z.string().min(1),
@@ -474,6 +477,26 @@ export function createApp(services: AppServices) {
         }
         services.events.emit('sources', listSources(services.db));
         res.json(getChannelDto(services.db, id));
+    });
+
+    app.get('/api/channels/group-visibility', (req, res) => {
+        const sourceId = parseIntParam(req.query.sourceId);
+        res.json({ groups: listChannelGroupSettings(services.db, sourceId) });
+    });
+
+    app.patch('/api/channels/group-visibility', (req, res) => {
+        const input = z.object({
+            sourceId: z.number().int().positive(),
+            group: z.string().min(1).max(255),
+            visible: z.boolean(),
+        }).strict().parse(req.body);
+        if (!getSource(services.db, input.sourceId)) {
+            res.status(404).json({ error: { code: 'not_found', message: 'Source not found' } });
+            return;
+        }
+        const changed = setChannelGroupVisibility(services.db, input.sourceId, input.group, input.visible);
+        services.events.emit('sources', listSources(services.db));
+        res.json({ changed, groups: listChannelGroupSettings(services.db, input.sourceId) });
     });
 
     app.get('/api/channels/groups', (req, res) => {
@@ -1061,7 +1084,7 @@ export function createApp(services: AppServices) {
             });
             return;
         }
-        if (error instanceof PlexError || error instanceof JellyfinError) {
+        if (error instanceof PlexError || error instanceof JellyfinError || error instanceof EmbyError) {
             res.status(502).json({
                 error: { code: error.code.toLowerCase(), message: error.message },
             });
