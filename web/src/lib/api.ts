@@ -202,7 +202,7 @@ async function fetchAllMediaItems(
 export const api = {
     playback: {
         get: () => request<PlaybackStateDto>('/playback'),
-        startIptv: (input: { channelId: number; guildId: string; voiceChannelId: string }) =>
+        startIptv: (input: { channelId: number; guildId: string; voiceChannelId?: string }) =>
             request<{ ok: boolean; message: string }>('/playback/iptv', {
                 method: 'POST',
                 body: JSON.stringify(input),
@@ -380,6 +380,11 @@ export const api = {
             request<GuildDto>(`/discord/guilds/${encodeURIComponent(guildId)}/roles`, {
                 method: 'PUT',
                 body: JSON.stringify({ roleIds }),
+            }),
+        setVoiceRoutes: (guildId: string, routes: Record<string, string>) =>
+            request<GuildDto>(`/discord/guilds/${encodeURIComponent(guildId)}/voice-routes`, {
+                method: 'PUT',
+                body: JSON.stringify({ routes }),
             }),
     },
 
