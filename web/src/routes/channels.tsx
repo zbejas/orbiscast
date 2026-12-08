@@ -184,7 +184,7 @@ export default function ChannelsPage() {
             header: 'Channel',
             cell: (channel) => (
                 <div className="flex items-center gap-3">
-                    <ChannelMark name={channel.name} size="sm" />
+                    <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                     <div className="min-w-0">
                         <p className="truncate font-medium text-text">{channel.name}</p>
                         <p className="truncate text-[11px] text-text-muted">{channel.group ?? 'Ungrouped'}</p>
