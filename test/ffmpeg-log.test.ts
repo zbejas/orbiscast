@@ -92,7 +92,7 @@ describe('IPTV Resilience FFmpeg profile', () => {
         expect(options).toContain('30000000');
         expect(options).toContain('-reconnect');
         expect(options).toContain('-reconnect_on_network_error');
-        expect(options).toContain('reconnect_max_retries');
+        expect(options).toContain('-reconnect_max_retries');
         expect(options).toContain('60');
     });
 
