@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     appendFfmpegLine,
+    AUDIO_SYNC_OPTIONS,
     buildScaleFilter,
     isUsefulFfmpegLine,
     KEYFRAME_INTERVAL_SECONDS,
@@ -39,6 +40,12 @@ describe('appendFfmpegLine', () => {
         const lines: string[] = [];
         appendFfmpegLine(lines, 'ffmpeg version 7.1');
         expect(lines).toEqual([]);
+    });
+});
+
+describe('AUDIO_SYNC_OPTIONS', () => {
+    it('uses FFmpeg async resampling to keep transcoded audio aligned to timestamps', () => {
+        expect(AUDIO_SYNC_OPTIONS).toEqual(['-af', 'aresample=async=1000:first_pts=0']);
     });
 });
 
