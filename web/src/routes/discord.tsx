@@ -35,6 +35,7 @@ import {
     useReconnectDiscord,
     useSaveDiscordTokens,
     useSetGuildRoles,
+    useSetGuildVoiceRoutes,
     useValidateDiscord,
 } from '@/lib/hooks';
 import { formatCount } from '@/lib/format';
@@ -118,10 +119,12 @@ function GuildAccess({
     guild,
     initiallyOpen,
     onRoleChange,
+    onVoiceRoutesChange,
 }: {
     guild: GuildDto;
     initiallyOpen: boolean;
     onRoleChange: (guild: GuildDto, roleIds: string[]) => void;
+    onVoiceRoutesChange: (guild: GuildDto, routes: Record<string, string>) => void;
 }) {
     const [open, setOpen] = useState(initiallyOpen);
     return (
@@ -192,6 +195,40 @@ function GuildAccess({
                 <p className="mt-3 text-[11px] text-text-faint">
                     Changes save automatically. An empty allowlist means Manage Server only.
                 </p>
+                <div className="mt-5 border-t border-border/50 pt-4">
+                    <h3 className="text-sm font-semibold text-text">Automatic IPTV voice routing</h3>
+                    <p className="mt-1 mb-3 text-[11px] leading-relaxed text-text-muted">
+                        Choose from the voice channels discovered in this server. Deleted or renamed channels are rechecked against Discord before playback.
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports', 'Live Stream'].map(category => {
+                            const assigned = guild.voiceRoutes?.[category] ?? '';
+                            const stillAvailable = guild.voiceChannels.some(channel => channel.id === assigned);
+                            return (
+                                <label key={category} className="block text-xs text-text-muted">
+                                    {category}
+                                    <select
+                                        value={assigned}
+                                        onChange={event => {
+                                            const next = { ...(guild.voiceRoutes ?? {}) };
+                                            if (event.target.value) next[category] = event.target.value;
+                                            else delete next[category];
+                                            onVoiceRoutesChange(guild, next);
+                                        }}
+                                        className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                    >
+                                        <option value="">Not assigned</option>
+                                        {!stillAvailable && assigned ? <option value={assigned}>Unavailable — choose a replacement</option> : null}
+                                        {guild.voiceChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+                                    </select>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    <p className="mt-3 text-[11px] text-text-faint">
+                        NFL, NBA, NHL, MLB, EPL and Tennis use their assigned channels. Other recognized sports use Other Sports. News, entertainment and general IPTV use Live Stream.
+                    </p>
+                </div>
             </div>
         </details>
     );
@@ -482,6 +519,7 @@ export default function DiscordPage() {
     const reconnect = useReconnectDiscord();
     const joinStreamer = useJoinStreamer();
     const setRoles = useSetGuildRoles();
+    const setVoiceRoutes = useSetGuildVoiceRoutes();
     const toast = useToast();
 
     const [botToken, setBotToken] = useState('');
@@ -736,6 +774,24 @@ export default function DiscordPage() {
                                             onError: (error) =>
                                                 toast({
                                                     title: 'Roles did not save',
+                                                    description: errorMessage(error),
+                                                    tone: 'error',
+                                                }),
+                                        }
+                                    )
+                                }
+                                onVoiceRoutesChange={(target, routes) =>
+                                    setVoiceRoutes.mutate(
+                                        {
+                                            guildId: target.id,
+                                            routes: Object.fromEntries(Object.entries(routes).filter(([, id]) =>
+                                                target.voiceChannels.some(channel => channel.id === id)
+                                            )),
+                                        },
+                                        {
+                                            onError: (error) =>
+                                                toast({
+                                                    title: 'Voice routing did not save',
                                                     description: errorMessage(error),
                                                     tone: 'error',
                                                 }),
