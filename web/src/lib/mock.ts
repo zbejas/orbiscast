@@ -162,6 +162,7 @@ const discordStatus: DiscordStatusDto = {
             name: 'Demo Guild',
             iconUrl: null,
             allowedRoleIds: [],
+            voiceRoutes: {},
             roles: [],
             voiceChannels: [
                 { id: 'demo-voice', name: 'General', guildId: 'demo-guild' },
@@ -286,6 +287,12 @@ export const mockApi = {
     validateDiscord: async () => discordStatus,
     reconnectDiscord: async () => discordStatus,
     joinStreamer: async (_guildId?: string) => discordStatus,
+    setGuildVoiceRoutes: async (guildId: string, routes: Record<string, string>) => {
+        const guild = discordStatus.guilds.find(item => item.id === guildId);
+        if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');
+        guild.voiceRoutes = routes;
+        return guild;
+    },
     setGuildRoles: async (guildId: string, roleIds: string[]) => {
         const guild = discordStatus.guilds.find(item => item.id === guildId);
         if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');
