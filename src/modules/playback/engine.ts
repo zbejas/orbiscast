@@ -141,6 +141,7 @@ export class PlaybackEngine {
         this.sourceId = input.sourceId;
         this.sourceName = input.sourceName;
         this.sourceKind = input.sourceKind;
+        this.iptvChannelId = null;
         this.emit();
     }
 
