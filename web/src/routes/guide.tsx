@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     CalendarDays,
     ChevronLeft,
@@ -67,10 +67,25 @@ export function GuidePanel() {
     const guide = useGuide(day);
     const now = useNow(30_000);
     const isToday = day === todayKey;
+    const epgScrollRef = useRef<HTMLDivElement>(null);
 
     const dayStart = guide.data?.dayStart ?? parseDateKey(day);
     const dayEnd = guide.data?.dayEnd ?? dayStart + DAY_MS;
     const nowRatio = clamp((now - dayStart) / (dayEnd - dayStart), 0, 1);
+
+    useEffect(() => {
+        if (!guide.data || !isToday) return;
+        const frame = window.requestAnimationFrame(() => {
+            const viewport = epgScrollRef.current;
+            const scroller = viewport?.firstElementChild as HTMLElement | null;
+            if (!viewport || !scroller) return;
+            const channelWidth = scroller.querySelector('.oc-epg-channel')?.getBoundingClientRect().width ?? 160;
+            const timelineWidth = Math.max(0, scroller.scrollWidth - channelWidth);
+            const currentOffset = channelWidth + timelineWidth * clamp((Date.now() - dayStart) / (dayEnd - dayStart), 0, 1);
+            viewport.scrollTo({ left: Math.max(0, currentOffset - viewport.clientWidth * 0.35), behavior: 'auto' });
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [day, dayStart, dayEnd, guide.data, isToday]);
 
     const programmesByChannel = useMemo(() => {
         const map = new Map<string, ProgrammeDto[]>();
@@ -281,7 +296,7 @@ export function GuidePanel() {
                                 </span>
                             </div>
 
-                            <div className="oc-epg-scroll">
+                            <div ref={epgScrollRef} className="oc-epg-scroll">
                                 <div className="oc-epg-scroller relative">
                                     <div className="oc-epg-head grid grid-cols-[10rem_minmax(0,1fr)]">
                                         <div className="oc-epg-channel flex h-10 items-center px-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-text-muted">

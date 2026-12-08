@@ -45,7 +45,6 @@ import {
     useMediaSources,
     useResumePlayback,
     useSeekPlayback,
-    useSetSubtitle,
     useSkipPlayback,
     useSources,
     useStopPlayback,
@@ -65,11 +64,6 @@ import { playbackPositionMs } from '@/lib/playback';
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The request did not complete. Try again.';
-}
-
-function toSubtitleMode(value: string): 'auto' | 'off' | number {
-    if (value === 'auto' || value === 'off') return value;
-    return Number(value);
 }
 
 type PlaybackMutation = ReturnType<typeof useStopPlayback>;
@@ -128,7 +122,6 @@ function LivePlaybackCard() {
     const resume = useResumePlayback();
     const seek = useSeekPlayback();
     const skip = useSkipPlayback();
-    const setSubtitle = useSetSubtitle();
     const currentItem = useCurrentMediaItem(
         playback.data?.mode === 'media',
         playback.data?.queueItemId ?? null
@@ -172,9 +165,6 @@ function LivePlaybackCard() {
     const elapsed = playbackPositionMs(state, now);
     const duration = state.durationMs ?? queueItem?.durationMs ?? 0;
     const shownElapsed = duration > 0 ? Math.min(elapsed, duration) : elapsed;
-    const subtitleStreams =
-        currentItem.data?.streams.filter((stream) => stream.type === 'subtitle') ?? [];
-    const subtitleValue = queueItem ? String(queueItem.subtitleMode) : 'auto';
     const tone = state.mode === 'iptv' ? 'live' : state.mode === 'media' ? 'plex' : 'neutral';
     const displayViewers = state.mode === 'idle' ? null : state.viewers;
     const frameTone =
@@ -372,45 +362,14 @@ function LivePlaybackCard() {
                                         label="Subtitles"
                                         htmlFor="dashboard-subtitles"
                                         className="mt-3 max-w-xs"
-                                        hint="Changes apply to the live stream."
+                                        hint="Temporarily unavailable while subtitle playback is being fixed."
                                     >
                                         <Select
                                             id="dashboard-subtitles"
-                                            value={subtitleValue}
-                                            disabled={setSubtitle.isPending}
-                                            onChange={(event) =>
-                                                setSubtitle.mutate(
-                                                    toSubtitleMode(event.target.value),
-                                                    {
-                                                        onSuccess: () =>
-                                                            toast({
-                                                                title: 'Subtitles changed',
-                                                                tone: 'success',
-                                                            }),
-                                                        onError: (error) =>
-                                                            toast({
-                                                                title: 'Subtitle change failed',
-                                                                description: errorMessage(error),
-                                                                tone: 'error',
-                                                            }),
-                                                    }
-                                                )
-                                            }
+                                            value="off"
+                                            disabled
                                         >
-                                            <option value="auto">Auto (match the file)</option>
-                                            <option value="off">Off</option>
-                                            {subtitleStreams.map((stream) => (
-                                                <option
-                                                    key={stream.id}
-                                                    value={stream.id}
-                                                    disabled={!stream.burnable}
-                                                >
-                                                    {stream.displayTitle ??
-                                                        stream.language ??
-                                                        `Track ${stream.id}`}
-                                                    {stream.burnable ? '' : ' (unavailable)'}
-                                                </option>
-                                            ))}
+                                            <option value="off">Off — temporarily unavailable</option>
                                         </Select>
                                     </Field>
                                 ) : null}
