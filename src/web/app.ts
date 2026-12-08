@@ -696,6 +696,16 @@ export function createApp(services: AppServices) {
     });
 
 
+    app.post('/api/discord/guilds/:id/voice-channels/:channelId/test', async (req, res) => {
+        const guild = services.discord.getStatus().guilds.find(item => item.id === req.params.id);
+        if (!guild) {
+            res.status(404).json({ ok: false, message: 'Discord server is not connected.' });
+            return;
+        }
+        const result = await services.discord.testVoiceChannel(req.params.id, req.params.channelId);
+        res.status(result.ok ? 200 : 409).json(result);
+    });
+
     app.put('/api/discord/guilds/:id/voice-routes', (req, res) => {
         const guild = services.discord.getStatus().guilds.find(item => item.id === req.params.id);
         if (!guild) {
