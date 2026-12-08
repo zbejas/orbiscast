@@ -118,6 +118,7 @@ describe('Emby client', () => {
             IndexNumber: 3,
             ProductionYear: 2024,
             RunTimeTicks: 18_000_000_000,
+            Genres: ['Drama', 'Comedy'],
         }, 'shows')).toEqual({
             itemId: 'episode-1',
             libraryKey: 'shows',
@@ -129,7 +130,7 @@ describe('Emby client', () => {
             year: 2024,
             durationMs: 1_800_000,
             summary: null,
-            genres: [],
+            genres: ['Drama', 'Comedy'],
         });
 
         expect(normalizeEmbyStream({ Index: 2, Type: 'Subtitle', Codec: 'subrip', IsDefault: true })).toMatchObject({
@@ -211,6 +212,8 @@ describe('Emby provider', () => {
         const stopUrl = String(fetchMock.mock.calls[0]?.[0]);
         expect(stopUrl).toContain('/Videos/ActiveEncodings');
         expect(stopUrl).toContain('DeviceId=device-1');
+        const stopHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+        expect(stopHeaders['X-Emby-Token']).toBe(TOKEN);
         expect(stopUrl).not.toContain(TOKEN);
         await provider.shutdown();
     });
