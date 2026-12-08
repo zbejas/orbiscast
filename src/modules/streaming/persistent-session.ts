@@ -220,7 +220,7 @@ export class PersistentStream {
                     ...(this.options.scaleFilter && !this.options.noTranscoding
                         ? ['-vf', this.options.scaleFilter]
                         : []),
-                    ...KEYFRAME_OPTIONS,
+                    ...(!this.options.noTranscoding ? KEYFRAME_OPTIONS : []),
                     ...(!this.options.noTranscoding ? AUDIO_SYNC_OPTIONS : []),
                     ...profileOutputOptions(this.options.ffmpegProfile),
                 ],
