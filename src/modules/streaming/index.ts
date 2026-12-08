@@ -25,8 +25,10 @@ export interface StreamSettings {
     bitrateVideo: number;
     bitrateVideoMax: number;
     defaultStreamTimeout: number;
-    ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom';
+    ffmpegProfile: FfmpegProfile;
     ffmpegCustomArgs: string;
+    ffmpegMediaProfile: FfmpegProfile;
+    ffmpegMediaCustomArgs: string;
 }
 
 export interface StreamResult {
