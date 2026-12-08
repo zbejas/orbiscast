@@ -40,6 +40,101 @@ import type { ConnectionState, DiscordStatusDto, GuildDto, PlaybackStateDto } fr
 import type { ProgrammeEntry } from '../../interfaces/iptv';
 
 const logger = getLogger();
+
+type EspnOdds = { spread: string; total: string; moneyline: string; source: string };
+type EspnSport = { sport: string; league: string };
+
+const ESPN_SPORTS: Array<{ keywords: string[]; sport: string; league: string }> = [
+    { keywords: ['nfl', 'national football league'], sport: 'football', league: 'nfl' },
+    { keywords: ['ncaaf', 'college football', 'ncaa football'], sport: 'football', league: 'college-football' },
+    { keywords: ['nba'], sport: 'basketball', league: 'nba' },
+    { keywords: ['ncaab', 'college basketball', 'ncaa basketball'], sport: 'basketball', league: 'mens-college-basketball' },
+    { keywords: ['wnba'], sport: 'basketball', league: 'wnba' },
+    { keywords: ['nhl'], sport: 'hockey', league: 'nhl' },
+    { keywords: ['mlb', 'baseball'], sport: 'baseball', league: 'mlb' },
+    { keywords: ['epl', 'premier league'], sport: 'soccer', league: 'eng.1' },
+    { keywords: ['mls'], sport: 'soccer', league: 'usa.1' },
+];
+
+const espnOddsCache = new Map<string, { expiresAt: number; events: unknown[] }>();
+
+function resolveEspnSport(category: string, channelName: string, title: string): EspnSport | null {
+    const haystack = `${category} ${channelName} ${title}`.toLowerCase();
+    const match = ESPN_SPORTS.find(item => item.keywords.some(keyword => haystack.includes(keyword)));
+    return match ? { sport: match.sport, league: match.league } : null;
+}
+
+function readEspnOdds(event: any): EspnOdds | null {
+    const competition = event?.competitions?.[0];
+    const competitors = competition?.competitors ?? [];
+    if (competitors.length < 2) return null;
+    const home = competitors.find((item: any) => item.homeAway === 'home') ?? competitors[0];
+    const away = competitors.find((item: any) => item.homeAway === 'away') ?? competitors[1];
+    const odds = competition?.odds?.[0] ?? {};
+    const pointSpread = odds.pointSpread ?? {};
+    const homeSpread = pointSpread.home?.close?.line ?? pointSpread.home?.open?.line;
+    const awaySpread = pointSpread.away?.close?.line ?? pointSpread.away?.open?.line;
+    const spread = homeSpread !== undefined && homeSpread !== null && homeSpread !== ''
+        ? `${home.team?.abbreviation ?? 'Home'} ${homeSpread}`
+        : awaySpread !== undefined && awaySpread !== null && awaySpread !== ''
+            ? `${away.team?.abbreviation ?? 'Away'} ${awaySpread}`
+            : String(odds.details ?? '');
+    const total = odds.overUnder === undefined || odds.overUnder === null ? '' : String(odds.overUnder);
+    const moneyline = odds.moneyline ?? {};
+    const homeMl = moneyline.home?.close?.odds ?? moneyline.home?.open?.odds ?? '';
+    const awayMl = moneyline.away?.close?.odds ?? moneyline.away?.open?.odds ?? '';
+    const ml = homeMl !== '' || awayMl !== ''
+        ? `${home.team?.abbreviation ?? 'Home'} ${homeMl || 'N/A'} / ${away.team?.abbreviation ?? 'Away'} ${awayMl || 'N/A'}`
+        : '';
+    if (!spread && !total && !ml) return null;
+    return { spread, total, moneyline: ml, source: odds.provider?.name ?? odds.provider?.displayName ?? 'ESPN scoreboard' };
+}
+
+function matchEspnEvent(events: unknown[], title: string): EspnOdds | null {
+    const normalized = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!normalized) return null;
+    const tokens = normalized.split(/\s+/).filter(token => token.length >= 3);
+    const candidates = events.map((event: any) => {
+        const competition = event?.competitions?.[0];
+        const names = (competition?.competitors ?? []).flatMap((item: any) => [
+            item.team?.displayName, item.team?.shortDisplayName, item.team?.abbreviation
+        ]).filter(Boolean).map((value: string) => String(value).toLowerCase());
+        const matched = names.filter((name: string) => normalized.includes(name) || name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word)));
+        return { event, score: matched.length };
+    }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
+    return candidates.length ? readEspnOdds(candidates[0].event) : null;
+}
+
+async function fetchEspnOdds(sport: EspnSport, title: string): Promise<EspnOdds | null> {
+    const now = new Date();
+    const dates = [0, 1].map(offset => {
+        const date = new Date(now);
+        date.setUTCDate(date.getUTCDate() + offset);
+        return date.toISOString().slice(0, 10).replace(/-/g, '');
+    });
+    for (const date of dates) {
+        const key = `${sport.sport}/${sport.league}/${date}`;
+        let events = espnOddsCache.get(key)?.events;
+        if (!events || (espnOddsCache.get(key)?.expiresAt ?? 0) <= Date.now()) {
+            try {
+                const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${sport.sport}/${sport.league}/scoreboard?dates=${date}`, {
+                    headers: { accept: 'application/json', 'user-agent': 'OrbisCast/1.0' },
+                    signal: AbortSignal.timeout(4500),
+                });
+                if (!response.ok) continue;
+                const payload = await response.json() as { events?: unknown[] };
+                events = Array.isArray(payload.events) ? payload.events : [];
+                espnOddsCache.set(key, { events, expiresAt: Date.now() + 5 * 60 * 1000 });
+            } catch {
+                continue;
+            }
+        }
+        const odds = matchEspnEvent(events, title);
+        if (odds) return odds;
+    }
+    return null;
+}
+
 const COMMANDS_PER_PAGE = 20;
 
 type ChannelPageItem =
@@ -977,6 +1072,34 @@ export class DiscordService {
                 }
             }
             if (state.voiceChannelName) lines.push(`**Discord destination:** ${state.voiceChannelName}`);
+            if (state.mode === 'iptv' && state.iptvChannelId != null) {
+                const channelRow = getChannelById(this.db, state.iptvChannelId);
+                let category = '';
+                let matchupTitle = title;
+                if (channelRow?.tvgId) {
+                    const now = Math.floor(Date.now() / 1000);
+                    const programme = queryProgrammes(this.db, {
+                        start: now,
+                        end: now,
+                        channelTvgIds: [channelRow.tvgId],
+                    }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                    if (programme) {
+                        category = programme.category ?? '';
+                        matchupTitle = programme.title || title;
+                    }
+                }
+                const sport = resolveEspnSport(category, channelRow?.name ?? '', matchupTitle);
+                if (sport) {
+                    const odds = await fetchEspnOdds(sport, matchupTitle);
+                    if (odds) {
+                        lines.push('', '**Sportsbook Lines (ESPN):**');
+                        if (odds.spread) lines.push(`**ATS:** ${odds.spread}`);
+                        if (odds.total) lines.push(`**Total:** ${odds.total}`);
+                        if (odds.moneyline) lines.push(`**ML:** ${odds.moneyline}`);
+                        lines.push(`**Odds source:** ${odds.source}`);
+                    }
+                }
+            }
 
             await channel.send({
                 content: lines.join('\n'),
