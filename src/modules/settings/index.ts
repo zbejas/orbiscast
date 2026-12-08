@@ -18,7 +18,7 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 const systemTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 const ffmpegCustomArgsSchema = z.string().max(1000).refine(value => {
-    const args = value.trim().split(/\\s+/).filter(Boolean);
+    const args = value.trim().split(/\s+/).filter(Boolean);
     const allowed = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
     const safeValue = /^[a-zA-Z0-9_.:+-]{1,64}$/;
     if (args.length > 20 || args.length % 2 !== 0) return false;
