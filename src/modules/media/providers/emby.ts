@@ -1,3 +1,5 @@
+import { existsSync, statSync, constants as fsConstants, accessSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import type { MediaSourceKind } from '../../../shared/types';
 import {
     EmbyClient,
@@ -108,8 +110,15 @@ export class EmbyProvider implements MediaProvider {
 
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const quality = MEDIA_QUALITY_PRESETS[input.quality];
-        const proxyBase = await this.ensureProxy();
         const hasBurnedSubtitle = input.subtitleStreamIndex !== null && input.subtitleStreamIndex !== undefined;
+        const localPath = !hasBurnedSubtitle ? readableLocalMediaPath(input.item.mediaPath) : null;
+        if (localPath) {
+            const inputOptions = input.offsetSeconds > 0
+                ? ['-ss', input.offsetSeconds.toFixed(3)]
+                : [];
+            return { url: localPath, inputOptions, stop: async () => undefined };
+        }
+        const proxyBase = await this.ensureProxy();
         const url = new URL(
             hasBurnedSubtitle
                 ? `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`
@@ -203,5 +212,16 @@ export class EmbyProvider implements MediaProvider {
             summary: item.summary,
             genres: item.genres ?? [],
         };
+    }
+}
+
+/** Use local Direct Play only when the media server's path is mounted and readable here. */
+function readableLocalMediaPath(value: string | null | undefined): string | null {
+    if (!value || !isAbsolute(value) || !existsSync(value)) return null;
+    try {
+        accessSync(value, fsConstants.R_OK);
+        return statSync(value).isFile() ? value : null;
+    } catch {
+        return null;
     }
 }

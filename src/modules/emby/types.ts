@@ -27,6 +27,7 @@ export interface EmbyRawItem {
 export interface EmbyRawMediaSource {
     Id?: string;
     Name?: string;
+    Path?: string;
     Container?: string;
     RunTimeTicks?: number;
     MediaStreams?: EmbyRawStream[];
