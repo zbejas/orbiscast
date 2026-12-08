@@ -40,6 +40,7 @@ import { createMediaProvider } from './providers';
 import { discordHeightForQuality } from './quality';
 import { isPlaybackComplete, resolveResumePosition } from './resume';
 import type { MediaItem, MediaItemDetail, MediaProvider, MediaStream, PreparedPlayback } from './types';
+import { resolveSubtitleStreamIndex } from './subtitle-selection';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import {
@@ -2008,31 +2009,4 @@ function labelFor(kind: MediaSourceKind): string {
     return kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
 }
 
-function resolveSubtitleStreamIndex(streams: MediaStream[], mode: string | number): number | null {
-    if (mode === 'off') {
-        return null;
-    }
 
-    const candidates = streams.filter(stream => stream.burnable);
-    if (candidates.length === 0) {
-        return null;
-    }
-
-    if (mode === 'auto' || mode === '' || mode === undefined) {
-        const preferred =
-            candidates.find(stream => stream.default) ??
-            candidates.find(stream => stream.forced) ??
-            candidates[0];
-        return preferred?.index ?? null;
-    }
-
-    const id = Number(mode);
-    if (!Number.isFinite(id)) {
-        return candidates[0]?.index ?? null;
-    }
-    const byId = candidates.find(stream => stream.id === id);
-    if (byId) return byId.index;
-    const byIndex = candidates.find(stream => stream.index === id);
-    if (byIndex) return byIndex.index;
-    return candidates[0]?.index ?? null;
-}
