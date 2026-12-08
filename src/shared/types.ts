@@ -65,7 +65,7 @@ export interface ChannelDto {
     group: string | null;
     tvgId: string | null;
     visible: boolean;
-    kind: 'iptv' | 'plex' | 'jellyfin';
+    kind: 'iptv' | 'plex' | 'jellyfin' | 'emby';
     nowPlaying: string | null;
     next: string | null;
 }
