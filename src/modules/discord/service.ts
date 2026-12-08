@@ -977,7 +977,6 @@ export class DiscordService {
                 }
             }
             if (state.voiceChannelName) lines.push(`**Discord destination:** ${state.voiceChannelName}`);
-            lines.push('||orbiscast-playback-start||');
 
             await channel.send({
                 content: lines.join('\n'),
