@@ -86,7 +86,7 @@ describe('KEYFRAME_OPTIONS', () => {
 
 describe('IPTV Resilience FFmpeg profile', () => {
     it('adds resilient input probing, timestamp generation, corruption handling, and reconnect timeouts', () => {
-        const options = profileInputOptions('iptv-resilience');
+        const options = profileInputOptions('iptv-resilience', 'iptv', 'https://provider.example/live.m3u8');
         expect(options).toContain('+discardcorrupt+genpts');
         expect(options).toContain('5000000');
         expect(options).toContain('30000000');
@@ -111,8 +111,14 @@ describe('Discord encoder presets', () => {
         expect(profileEncoderPreset('quality')).toBe('medium');
     });
 
-    it('does not apply IPTV reconnect behavior to on-demand sources', () => {
-        expect(profileInputOptions('iptv-resilience', 'media')).toEqual([]);
-        expect(profileInputOptions('smooth', 'media')).toEqual([]);
+    it('does not apply IPTV reconnect behavior to on-demand or non-HTTP sources', () => {
+        expect(profileInputOptions('iptv-resilience', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+        expect(profileInputOptions('smooth', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+        expect(profileInputOptions('iptv-resilience', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
+    });
+
+    it('uses reconnect options only for HTTP IPTV sources', () => {
+        expect(profileInputOptions('smooth', 'iptv', 'https://provider.example/live')).toContain('-reconnect');
+        expect(profileInputOptions('smooth', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
     });
 });
