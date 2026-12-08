@@ -217,6 +217,24 @@ describe('Jellyfin provider', () => {
         expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
         expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
 
+        const localDirect = await provider.preparePlayback({
+            item: { ...detail(), mediaPath: process.execPath },
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 321,
+            sessionId: randomUUID(),
+        });
+        expect(localDirect.url).toBe(process.execPath);
+        expect(localDirect.inputOptions).toEqual(['-ss', '321.000']);
+
+        const subtitleKeepsServerEncode = await provider.preparePlayback({
+            item: { ...detail(), mediaPath: process.execPath },
+            quality: '1080p-8',
+            subtitleStreamIndex: 2,
+            offsetSeconds: 0,
+            sessionId: randomUUID(),
+        });
+        expect(new URL(subtitleKeepsServerEncode.url).pathname).toContain('/master.m3u8');
         const direct = await provider.preparePlayback({
             item: detail(),
             quality: '1080p-8',
