@@ -27,6 +27,7 @@ export interface JellyfinRawItem {
 export interface JellyfinRawMediaSource {
     Id?: string;
     Name?: string;
+    Path?: string;
     Container?: string;
     RunTimeTicks?: number;
     MediaStreams?: JellyfinRawStream[];

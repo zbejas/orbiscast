@@ -58,7 +58,7 @@ const LOG_LEVELS: Array<{ value: SettingsDto['logLevel']; label: string }> = [
     { value: 'debug', label: 'Debug' },
 ];
 
-type SettingsSectionId = 'streaming' | 'sources' | 'general' | 'auth';
+type SettingsSectionId = 'streaming' | 'ffmpeg' | 'sources' | 'general' | 'auth';
 
 interface SettingsSection {
     id: SettingsSectionId;
@@ -69,6 +69,7 @@ interface SettingsSection {
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
     { id: 'streaming', label: 'Streaming', hint: 'Encoder and playback', icon: SlidersHorizontal },
+    { id: 'ffmpeg', label: 'FFmpeg', hint: 'Playback profiles', icon: SlidersHorizontal },
     { id: 'sources', label: 'Sources', hint: 'Plex and Jellyfin', icon: Server },
     { id: 'general', label: 'General', hint: 'Time, URLs, and logs', icon: Cog },
     { id: 'auth', label: 'Security', hint: 'Password protection', icon: ShieldCheck },
@@ -86,6 +87,8 @@ interface SettingsForm {
     defaultStreamTimeout: string;
     announcePlaybackStarts: boolean;
     announcementChannelId: string;
+    ffmpegProfile: SettingsDto['stream']['ffmpegProfile'];
+    ffmpegCustomArgs: string;
     playback: SettingsDto['playback'];
     authEnabled: boolean;
 }
@@ -114,6 +117,8 @@ function toForm(settings: SettingsDto): SettingsForm {
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
         announcePlaybackStarts: settings.stream.announcePlaybackStarts,
         announcementChannelId: settings.stream.announcementChannelId,
+        ffmpegProfile: settings.stream.ffmpegProfile,
+        ffmpegCustomArgs: settings.stream.ffmpegCustomArgs,
         playback: settings.playback,
         authEnabled: settings.auth.enabled,
     };
@@ -140,6 +145,8 @@ function toDto(
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
             announcePlaybackStarts: form.announcePlaybackStarts,
             announcementChannelId: form.announcementChannelId.trim(),
+            ffmpegProfile: form.ffmpegProfile,
+            ffmpegCustomArgs: form.ffmpegCustomArgs.trim(),
         },
         playback: form.playback,
         auth: {
@@ -665,6 +672,34 @@ export default function SettingsPage() {
                                         aria-invalid={Boolean(errors.announcementChannelId)}
                                     />
                                 </Field>
+                            </div>
+                        </Section>
+                        </div>
+
+                        <div className={cn(activeSection === 'ffmpeg' ? 'block' : 'block md:hidden')}>
+                        <Section
+                            id="ffmpeg"
+                            title="FFmpeg"
+                            description="Choose how OrbisCast handles IPTV playback. Changes apply to the next stream; Default preserves the current behavior."
+                        >
+                            <div className="space-y-4">
+                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint="Smooth favors reconnect resilience; Low Latency reduces buffering; Quality uses a slower encoder preset.">
+                                    <Select id="ffmpeg-profile" value={form.ffmpegProfile} onChange={(event) => updateField('ffmpegProfile', event.target.value as SettingsForm['ffmpegProfile'])}>
+                                        <option value="default">Default</option>
+                                        <option value="smooth">Smooth Playback</option>
+                                        <option value="low-latency">Low Latency</option>
+                                        <option value="quality">Quality</option>
+                                        <option value="custom">Custom</option>
+                                    </Select>
+                                </Field>
+                                {form.ffmpegProfile === 'custom' ? (
+                                    <Field label="Custom FFmpeg arguments" htmlFor="ffmpeg-custom-args" hint="Enter approved flag/value pairs separated by spaces. Example: -threads 4 -preset veryfast -crf 22. Unsupported or unsafe options are rejected.">
+                                        <Textarea id="ffmpeg-custom-args" rows={4} value={form.ffmpegCustomArgs} onChange={(event) => updateField('ffmpegCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
+                                    </Field>
+                                ) : null}
+                                <Notice tone="info" title="Safe configuration">
+                                    Custom options are restricted to a validated allowlist. OrbisCast does not execute a shell command, and compatible streams continue to use the existing remux/transcode behavior.
+                                </Notice>
                             </div>
                         </Section>
                         </div>

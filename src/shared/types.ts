@@ -40,6 +40,8 @@ export interface PlaybackStateDto {
     sourceId: number | null;
     sourceName: string | null;
     sourceKind: MediaSourceKind | null;
+    /** Database channel id for the active IPTV stream, when applicable. */
+    iptvChannelId: number | null;
 }
 
 export interface SourceDto {
@@ -98,6 +100,8 @@ export interface GuildDto {
     name: string;
     iconUrl: string | null;
     allowedRoleIds: string[];
+    /** Per-server automatic IPTV category to voice-channel id assignments. */
+    voiceRoutes: Record<string, string>;
     roles: RoleDto[];
     voiceChannels: VoiceChannelDto[];
 }
@@ -273,6 +277,8 @@ export interface SettingsDto {
         announcePlaybackStarts: boolean;
         /** Discord text-channel snowflake used for stream-start announcements. */
         announcementChannelId: string;
+        ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom';
+        ffmpegCustomArgs: string;
     };
     playback: {
         /** Queue the next episode when the current one ends. */

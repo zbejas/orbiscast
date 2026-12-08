@@ -98,6 +98,7 @@ export interface JellyfinItem {
 /** A normalized Jellyfin item with media streams. */
 export interface JellyfinItemDetail extends JellyfinItem {
     mediaSourceId: string | null;
+    mediaPath: string | null;
     partId: string | null;
     showItemId: string | null;
     seasonItemId: string | null;
@@ -480,6 +481,7 @@ export function normalizeJellyfinDetail(raw: JellyfinRawItem, libraryKey: string
         ...item,
         durationMs: item.durationMs ?? ticksToMs(mediaSource?.RunTimeTicks),
         mediaSourceId: mediaSource?.Id ?? null,
+        mediaPath: mediaSource?.Path ?? null,
         partId: null,
         showItemId: raw.SeriesId ?? (item.type === 'show' ? item.itemId : null),
         seasonItemId: raw.SeasonId ?? (item.type === 'season' ? item.itemId : null),

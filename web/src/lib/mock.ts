@@ -109,6 +109,8 @@ let settings: SettingsDto = {
         defaultStreamTimeout: 10,
         announcePlaybackStarts: true,
         announcementChannelId: '1579566421741011017',
+        ffmpegProfile: 'default',
+        ffmpegCustomArgs: '',
     },
     playback: {
         autoplayNextEpisode: false,
@@ -137,6 +139,7 @@ let playback: PlaybackStateDto = {
     sourceId: null,
     sourceName: null,
     sourceKind: null,
+    iptvChannelId: null,
 };
 
 const discordStatus: DiscordStatusDto = {
@@ -161,6 +164,7 @@ const discordStatus: DiscordStatusDto = {
             name: 'Demo Guild',
             iconUrl: null,
             allowedRoleIds: [],
+            voiceRoutes: {},
             roles: [],
             voiceChannels: [
                 { id: 'demo-voice', name: 'General', guildId: 'demo-guild' },
@@ -285,6 +289,19 @@ export const mockApi = {
     validateDiscord: async () => discordStatus,
     reconnectDiscord: async () => discordStatus,
     joinStreamer: async (_guildId?: string) => discordStatus,
+    setGuildVoiceRoutes: async (guildId: string, routes: Record<string, string>) => {
+        const guild = discordStatus.guilds.find(item => item.id === guildId);
+        if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');
+        guild.voiceRoutes = routes;
+        return guild;
+    },
+    testVoiceChannel: async (guildId: string, channelId: string) => {
+        const guild = discordStatus.guilds.find(item => item.id === guildId);
+        if (!guild || !guild.voiceChannels.some(channel => channel.id === channelId)) {
+            throw new ApiError(404, 'not_found', 'Voice channel not found');
+        }
+        return { ok: true, message: 'Mock voice destination verified.' };
+    },
     setGuildRoles: async (guildId: string, roleIds: string[]) => {
         const guild = discordStatus.guilds.find(item => item.id === guildId);
         if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');

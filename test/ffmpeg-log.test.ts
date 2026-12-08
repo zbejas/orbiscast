@@ -55,6 +55,13 @@ describe('buildScaleFilter', () => {
             "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
         );
     });
+
+    it('reserves a small bottom safe area for burned-in subtitles', () => {
+        expect(buildScaleFilter(1080, 44)).toBe(
+            "scale=w='min(1842,iw)':h='min(1036,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,pad=iw:ih+44:0:0:black"
+        );
+        expect(buildScaleFilter(1080, 0)).not.toContain('pad=');
+    });
 });
 
 describe('KEYFRAME_OPTIONS', () => {

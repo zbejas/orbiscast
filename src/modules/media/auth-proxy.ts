@@ -71,7 +71,9 @@ export class AuthProxy {
 
     private handle(path: string, incoming: IncomingHttpHeaders, res: ServerResponse): void {
         const target = new URL(path.replace(/^\/+/, ''), this.base);
-        if (!target.pathname.toLowerCase().endsWith('.m3u8')) {
+        const isManifest = target.pathname.toLowerCase().endsWith('.m3u8');
+        const isStaticMediaStream = /\/stream$/i.test(target.pathname);
+        if (!isManifest && !isStaticMediaStream) {
             for (const param of this.options.stripSegmentParams ?? []) {
                 target.searchParams.delete(param);
             }
@@ -138,6 +140,34 @@ export class AuthProxy {
                             .replaceAll(this.baseUrl.replace(/\/+$/, ''), this.localBase!)
                             .replaceAll(this.baseOrigin, this.localBase!);
                         res.end(text);
+                    });
+                    return;
+                }
+                if (status >= 400) {
+                    const chunks: Buffer[] = [];
+                    let capturedBytes = 0;
+                    response.on('data', (chunk: Buffer) => {
+                        if (capturedBytes < 8192) {
+                            const remaining = 8192 - capturedBytes;
+                            const part = chunk.subarray(0, remaining);
+                            chunks.push(part);
+                            capturedBytes += part.length;
+                        }
+                        res.write(chunk);
+                    });
+                    response.on('end', () => {
+                        const detail = redactSecrets(Buffer.concat(chunks).toString('utf8'))
+                            .replace(/[\\r\\n\\t]+/g, ' ')
+                            .slice(0, 2000);
+                        const safePath = target.pathname;
+                        logger.warn(
+                            `${this.label} upstream returned HTTP ${status} for ${safePath}${detail ? `: ${detail}` : ''}`
+                        );
+                        res.end();
+                    });
+                    response.on('error', error => {
+                        logger.warn(`${this.label} error response stream failed: ${redactSecrets(String(error))}`);
+                        res.end();
                     });
                     return;
                 }

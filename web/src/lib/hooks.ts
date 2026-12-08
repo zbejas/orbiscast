@@ -425,6 +425,17 @@ export function useUpdateSettings() {
     });
 }
 
+export function useStartIptvPlayback() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (input: { channelId: number; guildId: string; voiceChannelId?: string }) =>
+            api.playback.startIptv(input),
+        onSuccess: () => {
+            void client.invalidateQueries({ queryKey: qk.playback });
+        },
+    });
+}
+
 export function useStopPlayback() {
     const client = useQueryClient();
     return useMutation({
@@ -849,6 +860,41 @@ export function useSetGuildRoles() {
         onSettled: () => {
             client.invalidateQueries({ queryKey: qk.discord });
         },
+    });
+}
+
+export function useSetGuildVoiceRoutes() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ guildId, routes }: { guildId: string; routes: Record<string, string> }) =>
+            USE_MOCK ? mockApi.setGuildVoiceRoutes(guildId, routes) : api.discord.setVoiceRoutes(guildId, routes),
+        onMutate: async ({ guildId, routes }) => {
+            await client.cancelQueries({ queryKey: qk.discord });
+            const previous = client.getQueryData<DiscordStatusDto>(qk.discord);
+            client.setQueryData<DiscordStatusDto>(qk.discord, current => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    guilds: current.guilds.map(guild => guild.id === guildId ? { ...guild, voiceRoutes: routes } : guild),
+                };
+            });
+            return { previous };
+        },
+        onError: (_error, _variables, context) => {
+            if (context?.previous) client.setQueryData(qk.discord, context.previous);
+        },
+        onSettled: () => {
+            client.invalidateQueries({ queryKey: qk.discord });
+        },
+    });
+}
+
+export function useTestVoiceChannel() {
+    return useMutation({
+        mutationFn: ({ guildId, channelId }: { guildId: string; channelId: string }) =>
+            USE_MOCK
+                ? mockApi.testVoiceChannel(guildId, channelId)
+                : api.discord.testVoiceChannel(guildId, channelId),
     });
 }
 

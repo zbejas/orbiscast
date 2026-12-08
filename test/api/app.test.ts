@@ -15,6 +15,8 @@ import { createAuthAdapter } from '../../src/web/auth';
 import { createApp } from '../../src/web/app';
 import {
     createMediaSource,
+    getGuildSettings,
+    upsertGuildSettings,
     replaceSourceChannels,
     replaceSourceProgrammes,
     upsertMediaHistory,
@@ -523,6 +525,64 @@ describe('API', () => {
             .send({ mode: 'off' })
             .expect(409);
         expect(response.body.ok).toBe(false);
+    });
+
+    it('rejects Guide playback when its Discord server is unavailable', async () => {
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Guide source', playlistUrl: 'http://example.com/guide.m3u' })
+            .expect(201);
+
+        replaceSourceChannels(connection.db, source.body.id, [
+            {
+                stableKey: 'guide-channel',
+                tvgId: 'guide-channel',
+                name: 'Guide Channel',
+                streamUrl: 'http://example.com/live',
+            },
+        ]);
+
+        const channels = await request(app).get('/api/channels').expect(200);
+        const channelId = channels.body.items[0].id as number;
+        await request(app)
+            .patch('/api/channels/visibility')
+            .send({ ids: [channelId], visible: true })
+            .expect(200);
+
+        const response = await request(app)
+            .post('/api/playback/iptv')
+            .send({ channelId, guildId: 'stale-guild', voiceChannelId: 'stale-voice-channel' })
+            .expect(404);
+
+        expect(response.body.error.code).toBe('guild_unavailable');
+        expect(response.body.error.message).toContain('no longer available');
+    });
+
+    it('persists Discord voice routes independently for each server', () => {
+        upsertGuildSettings(connection.db, 'guild-one', ['role-one'], true, {
+            NFL: 'voice-nfl',
+            'Live Stream': 'voice-live',
+        });
+        upsertGuildSettings(connection.db, 'guild-two', ['role-two'], true, {
+            NBA: 'voice-nba',
+        });
+
+        expect(getGuildSettings(connection.db, 'guild-one')).toEqual({
+            guildId: 'guild-one',
+            allowedRoleIds: ['role-one'],
+            voiceRoutes: { NFL: 'voice-nfl', 'Live Stream': 'voice-live' },
+            enabled: true,
+        });
+        expect(getGuildSettings(connection.db, 'guild-two').voiceRoutes).toEqual({
+            NBA: 'voice-nba',
+        });
+
+        // Updating role permissions must not erase the server's routing map.
+        upsertGuildSettings(connection.db, 'guild-one', ['role-updated'], true);
+        expect(getGuildSettings(connection.db, 'guild-one').voiceRoutes).toEqual({
+            NFL: 'voice-nfl',
+            'Live Stream': 'voice-live',
+        });
     });
 
     it('reports Discord token state without secrets', async () => {

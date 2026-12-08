@@ -682,12 +682,12 @@ function QueuePanel({
                         <Field
                             label="Subtitles"
                             htmlFor="current-subtitles"
-                            hint="Changes apply to the live stream."
+                            hint="Temporarily unavailable while subtitle playback is being fixed."
                         >
                             <Select
                                 id="current-subtitles"
                                 value={subtitleValue}
-                                disabled={setSubtitle.isPending}
+                                disabled
                                 onChange={(event) =>
                                     setSubtitle.mutate(toSubtitleMode(event.target.value), {
                                         onSuccess: () =>
@@ -1339,7 +1339,7 @@ export default function MediaPage() {
     const [promptError, setPromptError] = useState<string | null>(null);
     const [promptBusy, setPromptBusy] = useState(false);
     const [quality, setQuality] = useState<MediaQuality>('1080p-8');
-    const [subtitle, setSubtitle] = useState('auto');
+    const [subtitle, setSubtitle] = useState('off');
 
     const mediaSources = useMediaSources();
     const sourceList = mediaSources.data ?? [];
@@ -1470,7 +1470,7 @@ export default function MediaPage() {
     useEffect(() => {
         if (itemDetail) {
             setQuality(selectedSource?.defaultQuality ?? '1080p-8');
-            setSubtitle('auto');
+            setSubtitle('off');
         }
     }, [itemDetail?.itemId, selectedSource?.defaultQuality]);
 
@@ -2200,10 +2200,15 @@ export default function MediaPage() {
                                                 {itemDetail.type === 'movie' || itemDetail.type === 'episode' ? (
                                                     <>
                                                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                                                            <Field label="Subtitles" htmlFor="item-subtitles">
+                                                            <Field
+                                                                label="Subtitles"
+                                                                htmlFor="item-subtitles"
+                                                                hint="Temporarily unavailable while subtitle playback is being fixed."
+                                                            >
                                                                 <Select
                                                                     id="item-subtitles"
                                                                     value={subtitle}
+                                                                    disabled
                                                                     onChange={(event) => setSubtitle(event.target.value)}
                                                                 >
                                                                     <option value="auto">Auto (match the file)</option>

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     CalendarDays,
     ChevronLeft,
     ChevronRight,
     Clock,
     Info,
+    Play,
     Tv,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -18,14 +19,12 @@ import {
     StatusPill,
     buttonStyles,
 } from '@/components';
-import { useGuide, useNow } from '@/lib/hooks';
+import { useDiscordStatus, useGuide, useNow, useStartIptvPlayback } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 import {
     clamp,
     formatDay,
     formatDuration,
-    formatTime,
-    formatTimeRange,
     parseDateKey,
     shiftDateKey,
     toDateKey,
@@ -48,6 +47,24 @@ function programmeAfter(
     return programmes.find((programme) => programme.start >= current.stop);
 }
 
+function guideTime(value: number): string {
+    return new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    }).format(new Date(value));
+}
+
+function guideTimeRange(start: number, stop: number): string {
+    return `${guideTime(start)} - ${guideTime(stop)}`;
+}
+
+function hourLabel(hour: number): string {
+    const suffix = hour < 12 ? 'AM' : 'PM';
+    const displayHour = hour % 12 || 12;
+    return `${displayHour} ${suffix}`;
+}
+
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The guide did not load. Try again.';
 }
@@ -55,14 +72,36 @@ function errorMessage(error: unknown): string {
 export function GuidePanel() {
     const todayKey = toDateKey();
     const [day, setDay] = useState(todayKey);
-    const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelName: string } | null>(null);
+    const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelId: number; channelName: string } | null>(null);
+    const [targetGuildId, setTargetGuildId] = useState('');
+    const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('auto');
+    const discord = useDiscordStatus();
+    const startPlayback = useStartIptvPlayback();
+    const availableGuilds = discord.data?.guilds.filter((guild) => guild.voiceChannels.length > 0) ?? [];
+    const selectedGuild = availableGuilds.find((guild) => guild.id === targetGuildId) ?? availableGuilds[0];
+    const selectedVoiceChannel = targetVoiceChannelId === 'auto' ? undefined : selectedGuild?.voiceChannels.find((channel) => channel.id === targetVoiceChannelId);
     const guide = useGuide(day);
     const now = useNow(30_000);
     const isToday = day === todayKey;
+    const epgScrollRef = useRef<HTMLDivElement>(null);
 
     const dayStart = guide.data?.dayStart ?? parseDateKey(day);
     const dayEnd = guide.data?.dayEnd ?? dayStart + DAY_MS;
     const nowRatio = clamp((now - dayStart) / (dayEnd - dayStart), 0, 1);
+
+    useEffect(() => {
+        if (!guide.data || !isToday) return;
+        const frame = window.requestAnimationFrame(() => {
+            const viewport = epgScrollRef.current;
+            const scroller = viewport?.firstElementChild as HTMLElement | null;
+            if (!viewport || !scroller) return;
+            const channelWidth = scroller.querySelector('.oc-epg-channel')?.getBoundingClientRect().width ?? 160;
+            const timelineWidth = Math.max(0, scroller.scrollWidth - channelWidth);
+            const currentOffset = channelWidth + timelineWidth * clamp((Date.now() - dayStart) / (dayEnd - dayStart), 0, 1);
+            viewport.scrollTo({ left: Math.max(0, currentOffset - viewport.clientWidth * 0.35), behavior: 'auto' });
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [day, dayStart, dayEnd, guide.data, isToday]);
 
     const programmesByChannel = useMemo(() => {
         const map = new Map<string, ProgrammeDto[]>();
@@ -196,7 +235,7 @@ export function GuidePanel() {
                                     return (
                                         <li key={channel.id} className="px-4 py-3">
                                             <div className="flex items-center gap-2.5">
-                                                <ChannelMark name={channel.name} size="sm" />
+                                                <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                 <div className="min-w-0 flex-1">
                                                     <p className="truncate text-sm font-medium text-text">
                                                         {channel.name}
@@ -212,6 +251,7 @@ export function GuidePanel() {
                                                     onClick={() =>
                                                         setSelected({
                                                             programme: current,
+                                                            channelId: channel.id,
                                                             channelName: channel.name,
                                                         })
                                                     }
@@ -225,7 +265,7 @@ export function GuidePanel() {
                                                             {current.title}
                                                         </span>
                                                         <span className="block text-[11px] text-text-muted">
-                                                            {formatTimeRange(current.start, current.stop)}
+                                                            {guideTimeRange(current.start, current.stop)}
                                                         </span>
                                                     </span>
                                                     <ChevronRight
@@ -248,7 +288,7 @@ export function GuidePanel() {
                                                         {next.title}
                                                     </span>
                                                     <span className="shrink-0 font-mono text-[11px] text-text-faint">
-                                                        {formatTime(next.start)}
+                                                        {guideTime(next.start)}
                                                     </span>
                                                 </div>
                                             ) : null}
@@ -272,9 +312,9 @@ export function GuidePanel() {
                                 </span>
                             </div>
 
-                            <div className="oc-epg-scroll">
+                            <div ref={epgScrollRef} className="oc-epg-scroll">
                                 <div className="oc-epg-scroller relative">
-                                    <div className="oc-epg-head grid grid-cols-[10rem_minmax(0,1fr)]">
+                                    <div className="oc-epg-head grid grid-cols-[13rem_minmax(0,1fr)]">
                                         <div className="oc-epg-channel flex h-10 items-center px-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-text-muted">
                                             Channel
                                         </div>
@@ -285,7 +325,7 @@ export function GuidePanel() {
                                                         key={hour}
                                                         className="border-l border-border/60 pl-1.5 pt-2 font-mono text-[11px] tabular-nums text-text-faint first:border-l-0"
                                                     >
-                                                        {String(hour).padStart(2, '0')}:00
+                                                        {hourLabel(hour)}
                                                     </div>
                                                 ))}
                                             </div>
@@ -297,10 +337,10 @@ export function GuidePanel() {
                                         return (
                                             <div
                                                 key={channel.id}
-                                                className="grid grid-cols-[10rem_minmax(0,1fr)] border-t border-border"
+                                                className="grid grid-cols-[13rem_minmax(0,1fr)] border-t border-border"
                                             >
-                                                <div className="oc-epg-channel flex h-14 items-center gap-2.5 px-3">
-                                                    <ChannelMark name={channel.name} size="sm" />
+                                                <div className="oc-epg-channel flex h-16 items-center gap-2.5 px-3">
+                                                    <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                     <div className="min-w-0">
                                                         <p className="truncate text-xs font-medium text-text">
                                                             {channel.name}
@@ -310,7 +350,7 @@ export function GuidePanel() {
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="relative h-14">
+                                                <div className="relative h-16">
                                                     <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(24,minmax(0,1fr))]">
                                                         {HOURS.map((hour) => (
                                                             <div
@@ -336,10 +376,11 @@ export function GuidePanel() {
                                                             <button
                                                                 key={programme.id}
                                                                 type="button"
-                                                                title={`${programme.title}, ${formatTimeRange(programme.start, programme.stop)}`}
+                                                                title={`${programme.title}, ${guideTimeRange(programme.start, programme.stop)}`}
                                                                 onClick={() =>
                                                                     setSelected({
                                                                         programme,
+                                                                        channelId: channel.id,
                                                                         channelName: channel.name,
                                                                     })
                                                                 }
@@ -355,10 +396,7 @@ export function GuidePanel() {
                                                                 </span>
                                                                 {short ? null : (
                                                                     <span className="block truncate font-mono text-[11px] tabular-nums text-text-muted">
-                                                                        {formatTimeRange(
-                                                                            programme.start,
-                                                                            programme.stop
-                                                                        )}
+                                                                        {guideTimeRange(programme.start, programme.stop)}
                                                                     </span>
                                                                 )}
                                                             </button>
@@ -371,7 +409,7 @@ export function GuidePanel() {
 
                                     {isToday ? (
                                         <div
-                                            className="pointer-events-none absolute bottom-0 left-40 right-0 top-10 z-[5]"
+                                            className="pointer-events-none absolute bottom-0 left-[13rem] right-0 top-10 z-[5]"
                                             aria-hidden="true"
                                         >
                                             <div
@@ -397,19 +435,69 @@ export function GuidePanel() {
                 title={selected?.programme.title ?? 'Programme'}
                 description={
                     selected
-                        ? `${selected.channelName} · ${formatTimeRange(selected.programme.start, selected.programme.stop)}`
+                        ? `${selected.channelName} · ${guideTimeRange(selected.programme.start, selected.programme.stop)}`
                         : undefined
                 }
                 footer={
-                    <button
-                        type="button"
-                        className={buttonStyles({ variant: 'secondary' })}
-                        onClick={() => setSelected(null)}
-                    >
-                        Close
-                    </button>
+                    <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label className="block text-xs text-text-muted">
+                                Discord server
+                                <select
+                                    value={selectedGuild?.id ?? ''}
+                                    onChange={(event) => {
+                                        setTargetGuildId(event.target.value);
+                                        setTargetVoiceChannelId('');
+                                    }}
+                                    disabled={availableGuilds.length === 0}
+                                    className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                >
+                                    {availableGuilds.length === 0 ? <option value="">No voice channels found</option> : null}
+                                    {availableGuilds.map((guild) => <option key={guild.id} value={guild.id}>{guild.name}</option>)}
+                                </select>
+                            </label>
+                            <label className="block text-xs text-text-muted">
+                                Voice channel
+                                <select
+                                    value={targetVoiceChannelId}
+                                    onChange={(event) => setTargetVoiceChannelId(event.target.value)}
+                                    disabled={!selectedGuild}
+                                    className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                >
+                                    <option value="auto">Automatic league routing</option>
+                                    {selectedGuild?.voiceChannels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+                                </select>
+                            </label>
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                            <button
+                                type="button"
+                                className={buttonStyles({ variant: 'secondary' })}
+                                onClick={() => setSelected(null)}
+                            >
+                                Close
+                            </button>
+                            <button
+                                type="button"
+                                className={buttonStyles({ variant: 'primary' })}
+                                disabled={!selected || !selectedGuild || (targetVoiceChannelId !== 'auto' && !selectedVoiceChannel) || startPlayback.isPending}
+                                onClick={() => {
+                                    if (!selected || !selectedGuild) return;
+                                    startPlayback.mutate({
+                                        channelId: selected.channelId,
+                                        guildId: selectedGuild.id,
+                                        ...(targetVoiceChannelId === 'auto' ? {} : { voiceChannelId: targetVoiceChannelId }),
+                                    });
+                                }}
+                            >
+                                <Play size={14} aria-hidden="true" />
+                                {startPlayback.isPending ? 'Starting…' : 'Play in Discord'}
+                            </button>
+                        </div>
+                    </div>
                 }
             >
+                {startPlayback.isError ? <p className="mb-3 text-sm text-danger">{startPlayback.error.message}</p> : null}
                 {selected ? (
                     <div className="space-y-4">
                         <div className="flex flex-wrap items-center gap-2">
@@ -435,13 +523,13 @@ export function GuidePanel() {
                             <div>
                                 <dt className="text-text-muted">Starts</dt>
                                 <dd className="mt-0.5 font-mono tabular-nums text-text">
-                                    {formatTime(selected.programme.start)}
+                                    {guideTime(selected.programme.start)}
                                 </dd>
                             </div>
                             <div>
                                 <dt className="text-text-muted">Ends</dt>
                                 <dd className="mt-0.5 font-mono tabular-nums text-text">
-                                    {formatTime(selected.programme.stop)}
+                                    {guideTime(selected.programme.stop)}
                                 </dd>
                             </div>
                         </dl>
