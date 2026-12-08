@@ -112,7 +112,7 @@ function parseCustomFfmpegArgs(value: string): string[] {
     const valuePattern = /^(?:[a-zA-Z0-9_.:+-]{1,64})$/;
     if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
     for (let i = 0; i < args.length; i += 2) {
-        if (!allowed.has(args[i]) || !valuePattern.test(args[i + 1]) || args[i + 1].startsWith('-')) {
+        if (!allowed.has(args[i]!) || !valuePattern.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) {
             throw new Error('Custom FFmpeg arguments contain an unsupported option or value.');
         }
     }
