@@ -240,6 +240,38 @@ export class DiscordService {
     }
 
     /**
+     * Performs a non-disruptive destination permission check for the bot.
+     * This does not join the channel or interrupt an active stream.
+     */
+    async testVoiceChannel(guildId: string, channelId: string): Promise<{ ok: boolean; message: string }> {
+        const client = this.client;
+        if (!client?.isReady()) return { ok: false, message: 'Discord bot is offline.' };
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return { ok: false, message: 'Discord server is not available to the bot.' };
+        const channel = await guild.channels.fetch(channelId).catch(() => null);
+        if (!channel || !channel.isVoiceBased()) {
+            return { ok: false, message: 'Voice channel was not found. Refresh Discord status and try again.' };
+        }
+        const member = guild.members.me;
+        if (!member) return { ok: false, message: 'Discord bot membership could not be verified.' };
+        const permissions = channel.permissionsFor(member);
+        const missing: string[] = [];
+        if (!permissions?.has(PermissionFlagsBits.ViewChannel)) missing.push('View Channel');
+        if (!permissions?.has(PermissionFlagsBits.Connect)) missing.push('Connect');
+        if (!permissions?.has(PermissionFlagsBits.Speak)) missing.push('Speak');
+        if (missing.length) {
+            return { ok: false, message: `Bot is missing voice permissions: ${missing.join(', ')}.` };
+        }
+        const canSetStatus = permissions.has(PermissionFlagsBits.ManageChannels);
+        return {
+            ok: true,
+            message: canSetStatus
+                ? `Destination verified: ${channel.name}. Bot can view, connect, speak, and update voice status.`
+                : `Destination verified: ${channel.name}. Playback permissions are present; Manage Channels is missing, so voice-channel status may not update.`,
+        };
+    }
+
+    /**
      * Resolves a configured voice destination for an IPTV programme category.
      * Invalid or stale assignments are never used.
      */
