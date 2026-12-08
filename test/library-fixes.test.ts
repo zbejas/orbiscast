@@ -3,9 +3,7 @@ import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
     applyLibraryFixes,
-    setVideoPacerFloor,
     signedExpGolombCodeNum,
-    VIDEO_PACER_MAX_MULTIPLIER,
 } from '../src/modules/streaming/library-fixes';
 
 const requireFromProject = createRequire(join(process.cwd(), 'package.json'));
@@ -79,12 +77,12 @@ describe('discord-video-stream fixes', () => {
         expect(() => send.call(broken, Buffer.alloc(4), 40)).not.toThrow();
     });
 
-    it('keeps the video pacer above the configured floor', () => {
-        setVideoPacerFloor(7500 * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
+    it('preserves the library adaptive bitrate calculation instead of forcing a pacer floor', () => {
         const pacer = { setBitrate: vi.fn() };
+        const calculator = { addSample: vi.fn(() => 2_000_000) };
         const wrapper = {
             ready: true,
-            _bitrateCalculator: new lib.BitrateCalculator(250),
+            _bitrateCalculator: calculator,
             _videoPacer: pacer,
             _videoPacketizer: { rtpConfig: { clockRate: 90000, timestamp: 0 } },
             _videoCodec: 'H264',
@@ -95,9 +93,8 @@ describe('discord-video-stream fixes', () => {
 
         lib.WebRtcConnWrapper.prototype.sendVideoFrame.call(wrapper, frame, 33);
 
-        expect(pacer.setBitrate).toHaveBeenCalledTimes(1);
-        expect(pacer.setBitrate.mock.calls[0][0]).toBe(18_750_000);
-        setVideoPacerFloor(0);
+        expect(calculator.addSample).toHaveBeenCalledWith(frame.length);
+        expect(pacer.setBitrate).toHaveBeenCalledWith(2_500_000);
     });
 
     it('is safe to apply more than once', async () => {
