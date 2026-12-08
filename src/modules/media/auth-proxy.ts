@@ -141,6 +141,34 @@ export class AuthProxy {
                     });
                     return;
                 }
+                if (status >= 400) {
+                    const chunks: Buffer[] = [];
+                    let capturedBytes = 0;
+                    response.on('data', (chunk: Buffer) => {
+                        if (capturedBytes < 8192) {
+                            const remaining = 8192 - capturedBytes;
+                            const part = chunk.subarray(0, remaining);
+                            chunks.push(part);
+                            capturedBytes += part.length;
+                        }
+                        res.write(chunk);
+                    });
+                    response.on('end', () => {
+                        const detail = redactSecrets(Buffer.concat(chunks).toString('utf8'))
+                            .replace(/[\\r\\n\\t]+/g, ' ')
+                            .slice(0, 2000);
+                        const safePath = target.pathname;
+                        logger.warn(
+                            `${this.label} upstream returned HTTP ${status} for ${safePath}${detail ? `: ${detail}` : ''}`
+                        );
+                        res.end();
+                    });
+                    response.on('error', error => {
+                        logger.warn(`${this.label} error response stream failed: ${redactSecrets(String(error))}`);
+                        res.end();
+                    });
+                    return;
+                }
                 response.pipe(res);
             }
         );
