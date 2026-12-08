@@ -17,6 +17,43 @@ export const LOW_LATENCY_INPUT_OPTIONS = [
 /** Number of FFmpeg stderr lines kept for a failure message. */
 export const FFMPEG_LOG_LINES = 25;
 
+export type FfmpegProfile = 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom' | 'segmentarr';
+
+const CUSTOM_FFMPEG_FLAGS = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
+
+export function parseCustomFfmpegArgs(value: string): string[] {
+    const args = value.trim().split(/\\s+/).filter(Boolean);
+    const safeValue = /^[a-zA-Z0-9_.:+-]{1,64}$/;
+    if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
+    for (let i = 0; i < args.length; i += 2) {
+        if (!CUSTOM_FFMPEG_FLAGS.has(args[i]!) || !safeValue.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) {
+            throw new Error('Custom FFmpeg arguments contain an unsupported option or value.');
+        }
+    }
+    return args;
+}
+
+export function profileInputOptions(profile: FfmpegProfile): string[] {
+    if (profile === 'smooth') return ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '15000000'];
+    if (profile === 'low-latency') return LOW_LATENCY_INPUT_OPTIONS;
+    if (profile === 'segmentarr') return [
+        '-fflags', '+discardcorrupt+genpts',
+        '-probesize', '10000000',
+        '-analyzeduration', '10000000',
+        '-rw_timeout', '15000000',
+        '-reconnect', '1',
+        '-reconnect_streamed', '1',
+        '-reconnect_delay_max', '5',
+    ];
+    return [];
+}
+
+export function profileOutputOptions(profile: FfmpegProfile): string[] {
+    if (profile === 'segmentarr') return ['-flush_packets', '1', '-max_delay', '100000', '-max_muxing_queue_size', '4096'];
+    if (profile === 'quality') return ['-preset', 'slow', '-crf', '20'];
+    return [];
+}
+
 /**
  * Seconds between forced IDR frames.
  *
