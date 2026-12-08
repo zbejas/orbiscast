@@ -20,7 +20,6 @@ const logger = getLogger();
 const libraryFixesReady = applyLibraryFixes();
 
 export interface StreamSettings {
-    minimizeLatency: boolean;
     disableTranscode: boolean;
     bitrateVideo: number;
     bitrateVideoMax: number;
@@ -46,7 +45,6 @@ let streamPaused = false;
 let streamSpectatorMonitor: ReturnType<typeof setInterval> | null = null;
 let streamAloneTime = 0;
 let settings: StreamSettings = {
-    minimizeLatency: true,
     disableTranscode: false,
     bitrateVideo: 5000,
     bitrateVideoMax: 7500,
