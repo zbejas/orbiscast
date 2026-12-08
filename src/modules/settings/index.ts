@@ -23,6 +23,8 @@ const streamSchema = z.object({
     minimizeLatency: z.boolean().default(true),
     disableTranscode: z.boolean().default(false),
     defaultStreamTimeout: z.number().int().min(1).max(720).default(10),
+    announcePlaybackStarts: z.boolean().default(true),
+    announcementChannelId: z.string().regex(/^\\d{0,25}$/).default('1579566421741011017'),
 });
 
 const plexSchema = z.object({
