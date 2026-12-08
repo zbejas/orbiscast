@@ -26,14 +26,14 @@ export function resolveSubtitleStreamIndex(
             candidates.find(stream => stream.default) ??
             candidates.find(stream => /^(eng|en)([-_]|$)/i.test(stream.language ?? '')) ??
             candidates[0];
-        return preferred.index;
+        return preferred?.index ?? null;
     }
 
     const id = Number(mode);
-    if (!Number.isFinite(id)) return candidates[0].index;
+    if (!Number.isFinite(id)) return candidates[0]?.index ?? null;
     const byId = candidates.find(stream => stream.id === id);
     if (byId) return byId.index;
     const byIndex = candidates.find(stream => stream.index === id);
     if (byIndex) return byIndex.index;
-    return candidates[0].index;
+    return candidates[0]?.index ?? null;
 }
