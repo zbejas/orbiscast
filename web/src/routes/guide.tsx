@@ -235,7 +235,7 @@ export function GuidePanel() {
                                     return (
                                         <li key={channel.id} className="px-4 py-3">
                                             <div className="flex items-center gap-2.5">
-                                                <ChannelMark name={channel.name} size="sm" />
+                                                <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                 <div className="min-w-0 flex-1">
                                                     <p className="truncate text-sm font-medium text-text">
                                                         {channel.name}
@@ -337,10 +337,10 @@ export function GuidePanel() {
                                         return (
                                             <div
                                                 key={channel.id}
-                                                className="grid grid-cols-[10rem_minmax(0,1fr)] border-t border-border"
+                                                className="grid grid-cols-[13rem_minmax(0,1fr)] border-t border-border"
                                             >
                                                 <div className="oc-epg-channel flex h-16 items-center gap-2.5 px-3">
-                                                    <ChannelMark name={channel.name} size="sm" />
+                                                    <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                     <div className="min-w-0">
                                                         <p className="truncate text-xs font-medium text-text">
                                                             {channel.name}
