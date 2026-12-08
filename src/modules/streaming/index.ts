@@ -595,7 +595,7 @@ export async function startStreaming(
                 encoder,
                 customInputOptions: inputOptions,
                 customHeaders: options.headers ?? {},
-                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile)],
+                customFfmpegFlags: [...(!settings.disableTranscode ? KEYFRAME_OPTIONS : []), ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile)],
             },
             signal
         );
