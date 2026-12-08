@@ -19,7 +19,7 @@ describe('automatic subtitle selection', () => {
     });
 
     it('uses English when there is no forced or default track', () => {
-        expect(resolveSubtitleStreamIndex([tracks[2], { ...tracks[0], language: 'fra', index: 5, id: 5 }], 'auto')).toBe(5);
+        expect(resolveSubtitleStreamIndex([tracks[2], { ...tracks[0], language: 'eng', default: false, index: 5, id: 5 }], 'auto')).toBe(5);
     });
 
     it('falls back to the first subtitle track when no English track exists', () => {
