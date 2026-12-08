@@ -98,6 +98,7 @@ export interface EmbyItem {
 /** A normalized Emby item with media streams. */
 export interface EmbyItemDetail extends EmbyItem {
     mediaSourceId: string | null;
+    mediaPath: string | null;
     partId: string | null;
     showItemId: string | null;
     seasonItemId: string | null;

@@ -98,6 +98,7 @@ export interface JellyfinItem {
 /** A normalized Jellyfin item with media streams. */
 export interface JellyfinItemDetail extends JellyfinItem {
     mediaSourceId: string | null;
+    mediaPath: string | null;
     partId: string | null;
     showItemId: string | null;
     seasonItemId: string | null;
