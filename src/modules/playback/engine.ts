@@ -72,6 +72,7 @@ export class PlaybackEngine {
     private sourceId: number | null = null;
     private sourceName: string | null = null;
     private sourceKind: MediaSourceKind | null = null;
+    private iptvChannelId: number | null = null;
     private runId = 0;
     private media: MediaPlaybackProvider | null = null;
 
@@ -246,6 +247,7 @@ export class PlaybackEngine {
             sourceId: this.sourceId,
             sourceName: this.sourceName,
             sourceKind: this.sourceKind,
+            iptvChannelId: this.iptvChannelId,
         };
     }
 
@@ -284,6 +286,7 @@ export class PlaybackEngine {
         this.sourceId = null;
         this.sourceName = null;
         this.sourceKind = null;
+        this.iptvChannelId = input.id;
         this.emit();
 
         const entry: ChannelEntry = {
@@ -428,6 +431,7 @@ export class PlaybackEngine {
         this.sourceId = null;
         this.sourceName = null;
         this.sourceKind = null;
+        this.iptvChannelId = null;
     }
 
     private emit(): void {
