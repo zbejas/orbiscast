@@ -396,10 +396,7 @@ export function GuidePanel() {
                                                                 </span>
                                                                 {short ? null : (
                                                                     <span className="block truncate font-mono text-[11px] tabular-nums text-text-muted">
-                                                                        {formatTimeRange(
-                                                                            programme.start,
-                                                                            programme.stop
-                                                                        )}
+                                                                        {guideTimeRange(programme.start, programme.stop)}
                                                                     </span>
                                                                 )}
                                                             </button>
