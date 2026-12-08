@@ -118,6 +118,7 @@ describe('Jellyfin client', () => {
             IndexNumber: 3,
             ProductionYear: 2024,
             RunTimeTicks: 18_000_000_000,
+            Genres: ['Drama', 'Comedy'],
         }, 'shows')).toEqual({
             itemId: 'episode-1',
             libraryKey: 'shows',
@@ -129,7 +130,7 @@ describe('Jellyfin client', () => {
             year: 2024,
             durationMs: 1_800_000,
             summary: null,
-            genres: [],
+            genres: ['Drama', 'Comedy'],
         });
 
         expect(normalizeJellyfinStream({ Index: 2, Type: 'Subtitle', Codec: 'subrip', IsDefault: true })).toMatchObject({
