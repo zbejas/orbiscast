@@ -81,7 +81,7 @@ When the database is pristine, the importer maps:
 | `XMLTV` | The same source's guide URL |
 | `REFRESH_IPTV` | Source `refreshMinutes` |
 | `DISCORD_BOT_TOKEN`, `DISCORD_USER_TOKEN` | Encrypted Discord settings |
-| `BITRATE_VIDEO`, `BITRATE_VIDEO_MAX`, `MINIMIZE_LATENCY`, `DISABLE_TRANSCODE`, `DEFAULT_STREAM_TIMEOUT` | Stream settings |
+| `BITRATE_VIDEO`, `BITRATE_VIDEO_MAX`, `DISABLE_TRANSCODE`, `DEFAULT_STREAM_TIMEOUT` | Stream settings |
 | `DEBUG`, `TZ` | UI log level and timezone |
 
 `GUILD` is ignored because commands register in every guild. `RAM_CACHE`, `CACHE_DIR`, and `OPENVPN_*` are ignored.
