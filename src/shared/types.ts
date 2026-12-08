@@ -277,7 +277,7 @@ export interface SettingsDto {
         /** Discord text-channel snowflake used for stream-start announcements. */
         announcementChannelId: string;
         ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'iptv-resilience';
-        ffmpegMediaProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'iptv-resilience';
+        ffmpegMediaProfile: 'default' | 'smooth' | 'low-latency' | 'quality';
     };
     playback: {
         /** Queue the next episode when the current one ends. */
