@@ -672,7 +672,15 @@ export default function SettingsPage() {
                             description="Discord-specific playback presets. IPTV and on-demand have separate selections; changes apply to the next stream."
                         >
                             <div className="space-y-4">
-                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint="Each preset selects a tested Discord-oriented buffering and encoder strategy. Choose based on the source and playback behavior you want.">
+                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint={form.ffmpegProfile === 'default'
+                                        ? 'Balanced Discord playback with normal source buffering and efficient H.264 encoding.'
+                                        : form.ffmpegProfile === 'smooth'
+                                            ? 'For unstable HTTP IPTV streams: repairs missing timestamps, discards corrupt packets, and retries interrupted HTTP delivery.'
+                                            : form.ffmpegProfile === 'low-latency'
+                                                ? 'For stable live sources where response time matters. Uses minimal input buffering and the fastest encoder; may stutter on jittery feeds.'
+                                                : form.ffmpegProfile === 'quality'
+                                                    ? 'Uses a slower H.264 encoder preset for better image quality when the server has CPU headroom.'
+                                                    : 'For difficult IPTV sources: deeper stream probing, timestamp repair, corrupt-packet handling, longer timeouts, and HTTP reconnects.'}>
                                     <Select id="ffmpeg-profile" value={form.ffmpegProfile} onChange={(event) => updateField('ffmpegProfile', event.target.value as SettingsForm['ffmpegProfile'])}>
                                         <option value="default">Default</option>
                                         <option value="smooth">Smooth Playback</option>
@@ -682,10 +690,22 @@ export default function SettingsPage() {
                                     </Select>
                                 </Field>
                                 <div className="border-t border-border/50 pt-4">
-                                    <h3 className="text-sm font-semibold text-text">On-demand media FFmpeg</h3>
+                                    <h3 className="text-sm font-semibold text-text">On-demand playback</h3>
                                     <p className="mt-1 text-xs text-text-muted">Separate settings for movies, episodes, and other on-demand playback. Default preserves existing behavior.</p>
                                 </div>
-                                <Field label="On-demand playback profile" htmlFor="ffmpeg-media-profile">
+                                <Field
+                                    label="On-demand playback profile"
+                                    htmlFor="ffmpeg-media-profile"
+                                    hint={form.ffmpegMediaProfile === 'default'
+                                        ? 'Balanced playback with read-ahead preserved to absorb source and network fluctuations.'
+                                        : form.ffmpegMediaProfile === 'smooth'
+                                            ? 'Keeps the normal on-demand read-ahead strategy and uses efficient encoding; source stalls remain managed by the media watchdog.'
+                                            : form.ffmpegMediaProfile === 'low-latency'
+                                                ? 'Uses the fastest encoder for responsive playback without disabling on-demand input read-ahead.'
+                                                : form.ffmpegMediaProfile === 'quality'
+                                                    ? 'Uses the medium H.264 encoder preset for higher visual quality; requires more CPU.'
+                                                    : 'IPTV-specific recovery flags are not applied to on-demand files; the on-demand watchdog and read-ahead remain in control.'}
+                                >
                                     <Select id="ffmpeg-media-profile" value={form.ffmpegMediaProfile} onChange={(event) => updateField('ffmpegMediaProfile', event.target.value as SettingsForm['ffmpegMediaProfile'])}>
                                         <option value="default">Default</option>
                                         <option value="smooth">Smooth Playback</option>
