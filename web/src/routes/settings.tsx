@@ -88,9 +88,7 @@ interface SettingsForm {
     announcePlaybackStarts: boolean;
     announcementChannelId: string;
     ffmpegProfile: SettingsDto['stream']['ffmpegProfile'];
-    ffmpegCustomArgs: string;
     ffmpegMediaProfile: SettingsDto['stream']['ffmpegMediaProfile'];
-    ffmpegMediaCustomArgs: string;
     playback: SettingsDto['playback'];
     authEnabled: boolean;
 }
@@ -120,9 +118,7 @@ function toForm(settings: SettingsDto): SettingsForm {
         announcePlaybackStarts: settings.stream.announcePlaybackStarts,
         announcementChannelId: settings.stream.announcementChannelId,
         ffmpegProfile: settings.stream.ffmpegProfile,
-        ffmpegCustomArgs: settings.stream.ffmpegCustomArgs,
         ffmpegMediaProfile: settings.stream.ffmpegMediaProfile,
-        ffmpegMediaCustomArgs: settings.stream.ffmpegMediaCustomArgs,
         playback: settings.playback,
         authEnabled: settings.auth.enabled,
     };
@@ -150,9 +146,7 @@ function toDto(
             announcePlaybackStarts: form.announcePlaybackStarts,
             announcementChannelId: form.announcementChannelId.trim(),
             ffmpegProfile: form.ffmpegProfile,
-            ffmpegCustomArgs: form.ffmpegCustomArgs.trim(),
             ffmpegMediaProfile: form.ffmpegMediaProfile,
-            ffmpegMediaCustomArgs: form.ffmpegMediaCustomArgs.trim(),
         },
         playback: form.playback,
         auth: {
@@ -686,24 +680,18 @@ export default function SettingsPage() {
                         <Section
                             id="ffmpeg"
                             title="FFmpeg"
-                            description="Choose how OrbisCast handles IPTV playback. Changes apply to the next stream; Default preserves the current behavior."
+                            description="Discord-specific playback presets. IPTV and on-demand have separate selections; changes apply to the next stream."
                         >
                             <div className="space-y-4">
-                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint="Smooth favors reconnect resilience; Low Latency reduces buffering; Quality uses a slower encoder preset.">
+                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint="Each preset selects a tested Discord-oriented buffering and encoder strategy. Choose based on the source and playback behavior you want.">
                                     <Select id="ffmpeg-profile" value={form.ffmpegProfile} onChange={(event) => updateField('ffmpegProfile', event.target.value as SettingsForm['ffmpegProfile'])}>
                                         <option value="default">Default</option>
                                         <option value="smooth">Smooth Playback</option>
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
-                                        <option value="custom">Custom</option>
-                                        <option value="segmentarr">Segmentarr-style</option>
+                                        <option value="iptv-resilience">IPTV Resilience</option>
                                     </Select>
                                 </Field>
-                                {form.ffmpegProfile === 'custom' ? (
-                                    <Field label="Custom FFmpeg arguments" htmlFor="ffmpeg-custom-args" hint="Enter approved flag/value pairs separated by spaces. Example: -threads 4 -preset veryfast -crf 22. Unsupported or unsafe options are rejected.">
-                                        <Textarea id="ffmpeg-custom-args" rows={4} value={form.ffmpegCustomArgs} onChange={(event) => updateField('ffmpegCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
-                                    </Field>
-                                ) : null}
                                 <div className="border-t border-border/50 pt-4">
                                     <h3 className="text-sm font-semibold text-text">On-demand media FFmpeg</h3>
                                     <p className="mt-1 text-xs text-text-muted">Separate settings for movies, episodes, and other on-demand playback. Default preserves existing behavior.</p>
@@ -718,18 +706,13 @@ export default function SettingsPage() {
                                         <option value="segmentarr">Segmentarr-style</option>
                                     </Select>
                                 </Field>
-                                {form.ffmpegMediaProfile === 'custom' ? (
-                                    <Field label="On-demand custom FFmpeg arguments" htmlFor="ffmpeg-media-custom-args" hint="Approved flag/value pairs only.">
-                                        <Textarea id="ffmpeg-media-custom-args" rows={3} value={form.ffmpegMediaCustomArgs} onChange={(event) => updateField('ffmpegMediaCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
-                                    </Field>
-                                ) : null}
-                                {form.ffmpegProfile === 'segmentarr' || form.ffmpegMediaProfile === 'segmentarr' ? (
-                                    <Notice tone="info" title="Segmentarr-style resilience">
-                                        Adds corrupt-packet discard, timestamp generation, larger input probing, network timeouts, reconnect options, and output packet flushing. On-demand playback also retains its existing stall watchdog and source-recovery path. IPTV gets FFmpeg reconnect/timeouts, but not a separate Segmentarr supervisor or catch-up queue. Discord's NUT stream is retained; HLS segment stitching and MPEG-TS timeline repair are not enabled in this pipeline.
+                                {form.ffmpegProfile === 'iptv-resilience' || form.ffmpegMediaProfile === 'iptv-resilience' ? (
+                                    <Notice tone="info" title="IPTV Resilience">
+                                        Adds timestamp generation, corrupt-packet handling, deeper source probing, longer network timeouts, and HTTP reconnect attempts for live IPTV. On-demand playback retains its own read-ahead and stall-recovery behavior.
                                     </Notice>
                                 ) : null}
-                                <Notice tone="info" title="Safe configuration">
-                                    Custom options are restricted to a validated allowlist. OrbisCast does not execute a shell command, and compatible streams continue to use the existing remux/transcode behavior.
+                                <Notice tone="info" title="Discord playback presets">
+                                    OrbisCast manages FFmpeg options internally to keep the output compatible with Discord Go Live. Custom FFmpeg commands and flags are not exposed.
                                 </Notice>
                             </div>
                         </Section>
