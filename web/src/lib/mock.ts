@@ -104,15 +104,12 @@ let settings: SettingsDto = {
     stream: {
         bitrateVideo: 5000,
         bitrateVideoMax: 7500,
-        minimizeLatency: true,
         disableTranscode: false,
         defaultStreamTimeout: 10,
         announcePlaybackStarts: true,
         announcementChannelId: '1579566421741011017',
         ffmpegProfile: 'default',
-        ffmpegCustomArgs: '',
         ffmpegMediaProfile: 'default',
-        ffmpegMediaCustomArgs: '',
     },
     playback: {
         autoplayNextEpisode: false,
