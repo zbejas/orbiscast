@@ -36,8 +36,9 @@ export const LOW_LATENCY_INPUT_OPTIONS = [
 ];
 
 /** Encoder speed is selected per preset; all outputs remain Discord H.264. */
-export function profileEncoderPreset(profile: FfmpegProfile): 'ultrafast' | 'veryfast' | 'medium' {
+export function profileEncoderPreset(profile: FfmpegProfile): 'ultrafast' | 'superfast' | 'veryfast' | 'medium' {
     if (profile === 'low-latency') return 'ultrafast';
+    if (profile === 'smooth') return 'superfast';
     if (profile === 'quality') return 'medium';
     return 'veryfast';
 }
