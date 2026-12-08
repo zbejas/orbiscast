@@ -90,7 +90,7 @@ export interface StartPlaceholderInput {
     voiceChannelId: string;
 }
 
-export type MediaSourceKind = 'plex' | 'jellyfin';
+export type MediaSourceKind = 'plex' | 'jellyfin' | 'emby';
 
 export interface SaveMediaSourceInput {
     id?: number;
