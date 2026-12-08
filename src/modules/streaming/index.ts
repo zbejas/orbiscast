@@ -583,7 +583,7 @@ export async function startStreaming(
         const preset = profileEncoderPreset(profile);
         const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
         const inputOptions = [
-            ...profileInputOptions(profile, 'iptv'),
+            ...profileInputOptions(profile, 'iptv', channelEntry.url),
             ...(options.inputOptions ?? []),
         ];
 
@@ -701,7 +701,7 @@ export async function startMediaStreaming(
             // B-frames, and reading with `-re` leaves the demuxer without the
             // read-ahead that absorbs provider jitter. Both show up as a
             // frozen picture while audio keeps playing.
-            inputOptions: [...profileInputOptions(mediaProfile, 'media'), ...(options.inputOptions ?? [])],
+            inputOptions: [...profileInputOptions(mediaProfile, 'media', channelEntry.url), ...(options.inputOptions ?? [])],
             ffmpegProfile: mediaProfile,
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
