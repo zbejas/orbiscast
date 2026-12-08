@@ -129,7 +129,7 @@ export class EmbyClient {
     private resolvedUserName: string | null;
 
     constructor(options: EmbyClientOptions) {
-        this.baseUrl = normalizeClientBaseUrl(options.baseUrl);
+        this.baseUrl = normalizeEmbyBaseUrl(options.baseUrl);
         this.token = requireNonEmpty(options.token, 'token');
         this.clientIdentifier = requireNonEmpty(options.clientIdentifier, 'clientIdentifier');
         this.preferredUserId = options.userId ?? null;
@@ -523,7 +523,7 @@ function normalizeLibraryType(value: string | undefined): MediaLibraryType {
     return 'unknown';
 }
 
-function normalizeClientBaseUrl(value: string): string {
+export function normalizeEmbyBaseUrl(value: string): string {
     const trimmed = value.trim().replace(/\/+$/, '');
     if (!trimmed) {
         throw new EmbyError('Emby server URL is required', 'INVALID_REQUEST');
@@ -537,7 +537,11 @@ function normalizeClientBaseUrl(value: string): string {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
         throw new EmbyError('Emby server URL must use http or https', 'INVALID_REQUEST');
     }
-    return trimmed;
+    const basePath = url.pathname.replace(/\/+$/, '');
+    if (!basePath.toLowerCase().endsWith('/emby')) {
+        url.pathname = `${basePath}/emby`.replace(/^\/+/, '/');
+    }
+    return url.toString().replace(/\/+$/, '');
 }
 
 function requireNonEmpty(value: string, field: string): string {
