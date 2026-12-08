@@ -92,6 +92,7 @@ export interface EmbyItem {
     year: number | null;
     durationMs: number | null;
     summary: string | null;
+    genres: string[];
 }
 
 /** A normalized Emby item with media streams. */
