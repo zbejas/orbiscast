@@ -84,6 +84,8 @@ interface SettingsForm {
     minimizeLatency: boolean;
     disableTranscode: boolean;
     defaultStreamTimeout: string;
+    announcePlaybackStarts: boolean;
+    announcementChannelId: string;
     playback: SettingsDto['playback'];
     authEnabled: boolean;
 }
@@ -92,6 +94,7 @@ type FieldKey =
     | 'bitrateVideo'
     | 'bitrateVideoMax'
     | 'defaultStreamTimeout'
+    | 'announcementChannelId'
     | 'timezone'
     | 'publicUrl'
     | 'trustedOrigins';
@@ -109,6 +112,8 @@ function toForm(settings: SettingsDto): SettingsForm {
         minimizeLatency: settings.stream.minimizeLatency,
         disableTranscode: settings.stream.disableTranscode,
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
+        announcePlaybackStarts: settings.stream.announcePlaybackStarts,
+        announcementChannelId: settings.stream.announcementChannelId,
         playback: settings.playback,
         authEnabled: settings.auth.enabled,
     };
@@ -133,6 +138,8 @@ function toDto(
             minimizeLatency: form.minimizeLatency,
             disableTranscode: form.disableTranscode,
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
+            announcePlaybackStarts: form.announcePlaybackStarts,
+            announcementChannelId: form.announcementChannelId.trim(),
         },
         playback: form.playback,
         auth: {
@@ -163,6 +170,11 @@ function validateField(key: FieldKey, form: SettingsForm): string | undefined {
         }
         case 'defaultStreamTimeout':
             return numberError(form.defaultStreamTimeout, 1, 1440, 'Fallback stream timeout');
+        case 'announcementChannelId':
+            if (!form.announcePlaybackStarts) return undefined;
+            return /^\\d{17,20}$/.test(form.announcementChannelId.trim())
+                ? undefined
+                : 'Enter a valid Discord text-channel ID (17–20 digits).';
         case 'timezone':
             return form.timezone.trim() ? undefined : 'Choose a timezone.';
         case 'publicUrl': {
@@ -206,6 +218,7 @@ function validateAll(form: SettingsForm): FormErrors {
         'bitrateVideo',
         'bitrateVideoMax',
         'defaultStreamTimeout',
+        'announcementChannelId',
         'timezone',
         'publicUrl',
         'trustedOrigins',
@@ -376,7 +389,7 @@ export default function SettingsPage() {
         setErrors(next);
         setAuthErrors(nextAuthErrors);
         if (Object.keys(next).length > 0 || Object.keys(nextAuthErrors).length > 0) {
-            const streamingError = next.bitrateVideo || next.bitrateVideoMax || next.defaultStreamTimeout;
+            const streamingError = next.bitrateVideo || next.bitrateVideoMax || next.defaultStreamTimeout || next.announcementChannelId;
             if (streamingError) setActiveSection('streaming');
             else if (Object.keys(next).length > 0) setActiveSection('general');
             else if (Object.keys(nextAuthErrors).length > 0) setActiveSection('auth');
@@ -625,6 +638,33 @@ export default function SettingsPage() {
                                         description="Remux compatible sources and skip re-encoding."
                                     />
                                 </div>
+                            </div>
+                            <div className="mt-5 space-y-4 rounded-[20px] bg-bg/30 p-4">
+                                <Switch
+                                    checked={form.announcePlaybackStarts}
+                                    onChange={(event) => updateField('announcePlaybackStarts', event.target.checked)}
+                                    label="Announce stream starts with @everyone"
+                                    description="Post a Discord announcement whenever IPTV or on-demand playback starts."
+                                />
+                                <Field
+                                    label="Announcement text-channel ID"
+                                    htmlFor="announcement-channel-id"
+                                    hint="Messages will be sent here instead of the server's system channel. The channel must belong to the playback server and allow the bot to send messages and mention everyone."
+                                    error={errors.announcementChannelId}
+                                    required={form.announcePlaybackStarts}
+                                >
+                                    <Input
+                                        id="announcement-channel-id"
+                                        type="text"
+                                        inputMode="numeric"
+                                        autoComplete="off"
+                                        placeholder="1579566421741011017"
+                                        value={form.announcementChannelId}
+                                        onChange={(event) => updateField('announcementChannelId', event.target.value)}
+                                        onBlur={() => blurField('announcementChannelId')}
+                                        aria-invalid={Boolean(errors.announcementChannelId)}
+                                    />
+                                </Field>
                             </div>
                         </Section>
                         </div>
