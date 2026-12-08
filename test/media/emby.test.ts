@@ -129,6 +129,7 @@ describe('Emby client', () => {
             year: 2024,
             durationMs: 1_800_000,
             summary: null,
+            genres: [],
         });
 
         expect(normalizeEmbyStream({ Index: 2, Type: 'Subtitle', Codec: 'subrip', IsDefault: true })).toMatchObject({
