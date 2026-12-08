@@ -25,8 +25,6 @@ import {
     clamp,
     formatDay,
     formatDuration,
-    formatTime,
-    formatTimeRange,
     parseDateKey,
     shiftDateKey,
     toDateKey,
@@ -528,13 +526,13 @@ export function GuidePanel() {
                             <div>
                                 <dt className="text-text-muted">Starts</dt>
                                 <dd className="mt-0.5 font-mono tabular-nums text-text">
-                                    {formatTime(selected.programme.start)}
+                                    {guideTime(selected.programme.start)}
                                 </dd>
                             </div>
                             <div>
                                 <dt className="text-text-muted">Ends</dt>
                                 <dd className="mt-0.5 font-mono tabular-nums text-text">
-                                    {formatTime(selected.programme.stop)}
+                                    {guideTime(selected.programme.stop)}
                                 </dd>
                             </div>
                         </dl>
