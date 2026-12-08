@@ -1822,6 +1822,7 @@ export class MediaService implements MediaPlaybackProvider {
             durationMs: item.durationMs,
             thumbUrl: this.proxyThumb(sourceId, item.itemId),
             summary: item.summary,
+            genres: item.genres ?? [],
         };
     }
 
