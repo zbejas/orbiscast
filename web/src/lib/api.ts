@@ -386,6 +386,10 @@ export const api = {
                 method: 'PUT',
                 body: JSON.stringify({ routes }),
             }),
+        testVoiceChannel: (guildId: string, channelId: string) =>
+            request<{ ok: boolean; message: string }>(`/discord/guilds/${encodeURIComponent(guildId)}/voice-channels/${encodeURIComponent(channelId)}/test`, {
+                method: 'POST',
+            }),
     },
 
     logs: {
