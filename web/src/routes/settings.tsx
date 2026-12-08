@@ -703,7 +703,7 @@ export default function SettingsPage() {
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
                                         <option value="custom">Custom</option>
-                                        <option value="segmentarr">Segmentarr-style</option>
+                                        <option value="iptv-resilience">IPTV Resilience</option>
                                     </Select>
                                 </Field>
                                 {form.ffmpegProfile === 'iptv-resilience' || form.ffmpegMediaProfile === 'iptv-resilience' ? (
