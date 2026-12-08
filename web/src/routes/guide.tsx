@@ -431,7 +431,7 @@ export function GuidePanel() {
                             <label className="block text-xs text-text-muted">
                                 Voice channel
                                 <select
-                                    value={selectedVoiceChannel?.id ?? ''}
+                                    value={targetVoiceChannelId}
                                     onChange={(event) => setTargetVoiceChannelId(event.target.value)}
                                     disabled={!selectedGuild}
                                     className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
