@@ -102,7 +102,7 @@ function matchEspnEvent(events: unknown[], title: string): EspnOdds | null {
         const matched = names.filter((name: string) => normalized.includes(name) || name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word)));
         return { event, score: matched.length };
     }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
-    return candidates.length ? readEspnOdds(candidates[0].event) : null;
+    return candidates[0] ? readEspnOdds(candidates[0].event) : null;
 }
 
 async function fetchEspnOdds(sport: EspnSport, title: string): Promise<EspnOdds | null> {
