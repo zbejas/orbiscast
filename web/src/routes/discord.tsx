@@ -204,7 +204,7 @@ function GuildAccess({
                         Choose from the voice channels discovered in this server. Deleted or renamed channels are rechecked against Discord before playback.
                     </p>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports', 'Live Stream'].map(category => {
+                        {['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports', 'Live Stream'].map(category => {
                             const assigned = guild.voiceRoutes?.[category] ?? '';
                             const stillAvailable = guild.voiceChannels.some(channel => channel.id === assigned);
                             return (
