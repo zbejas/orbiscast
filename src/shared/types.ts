@@ -1,6 +1,6 @@
 export type PlaybackMode = 'idle' | 'placeholder' | 'iptv' | 'media';
 
-export type MediaSourceKind = 'plex' | 'jellyfin';
+export type MediaSourceKind = 'plex' | 'jellyfin' | 'emby';
 
 export type MediaQuality = '720p-4' | '1080p-8' | '1080p-12' | '4k-20';
 
