@@ -75,7 +75,7 @@ function emptySourceForm(kind: MediaSourceKind): SourceFormState {
         name: '',
         serverUrl: '',
         token: '',
-        channelName: kind === 'emby' ? 'Emby' : kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex',
+        channelName: kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex',
         idleMinutes: '5',
         emptyGraceSeconds: '30',
         defaultQuality: '1080p-8',
@@ -376,10 +376,10 @@ function SourceForm({
                                 const kind = event.target.value as MediaSourceKind;
                                 set('kind', kind);
                                 if (!isEdit && !form.name) {
-                                    set('name', kind === 'jellyfin' ? 'Jellyfin' : 'Plex');
+                                    set('name', kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex');
                                 }
-                                if (!isEdit && form.channelName === 'Plex' && kind === 'jellyfin' || kind === 'emby') {
-                                    set('channelName', 'Jellyfin');
+                                if (!isEdit && (form.channelName === 'Plex' || form.channelName === 'Jellyfin' || form.channelName === 'Emby')) {
+                                    set('channelName', kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex');
                                 }
                             }}
                         >
@@ -399,7 +399,7 @@ function SourceForm({
                             id="source-name"
                             value={form.name}
                             onChange={(event) => set('name', event.target.value)}
-                            placeholder={form.kind === 'jellyfin' ? 'Home Jellyfin' : 'Home Plex'}
+                            placeholder={form.kind === 'emby' ? 'Home Emby' : form.kind === 'jellyfin' ? 'Home Jellyfin' : 'Home Plex'}
                             autoComplete="off"
                             required
                         />
@@ -409,7 +409,7 @@ function SourceForm({
                         htmlFor="source-url"
                         hint={
                             form.kind === 'jellyfin' || form.kind === 'emby'
-                                ? 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.'
+                                ? form.kind === 'emby' ? 'For example https://emby.example.com. A reverse-proxy subpath is allowed.' : 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.'
                                 : 'Include the scheme and port, for example https://plex.example.com:32400.'
                         }
                         error={errors.serverUrl}
@@ -423,7 +423,7 @@ function SourceForm({
                             onChange={(event) => set('serverUrl', event.target.value)}
                             placeholder={
                                 form.kind === 'jellyfin' || form.kind === 'emby'
-                                    ? 'https://jellyfin.example.com'
+                                    ? form.kind === 'emby' ? 'https://emby.example.com' : 'https://jellyfin.example.com'
                                     : 'https://plex.example.com:32400'
                             }
                             spellCheck={false}
