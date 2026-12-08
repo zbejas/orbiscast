@@ -19,7 +19,7 @@ import {
 } from 'discord.js';
 import { EventEmitter } from 'node:events';
 import type { Db } from '../database/client';
-import { channelRef, findVisibleChannelByRef, getGuildSettings, listGuildSettings, listVisibleChannels, queryProgrammes } from '../database/repo';
+import { channelRef, findVisibleChannelByRef, getChannelById, getGuildSettings, listGuildSettings, listVisibleChannels, queryProgrammes } from '../database/repo';
 import type { SettingsService } from '../settings';
 import type { PlaybackEngine } from '../playback/engine';
 import type { IptvService } from '../iptv/service';
@@ -70,6 +70,7 @@ export class DiscordService {
     private readonly onboarding: StreamerOnboarding;
     private lastAnnouncedPlaybackKey: string | null = null;
     private readonly pendingPlaybackAnnouncements = new Set<string>();
+    private voiceStatusChannelId: string | null = null;
 
     constructor(
         private readonly db: Db,
@@ -746,6 +747,7 @@ export class DiscordService {
     }
 
     private readonly handlePlaybackAnnouncement = (state: PlaybackStateDto): void => {
+        void this.syncVoiceChannelStatus(state);
         if (state.mode !== 'iptv' && state.mode !== 'media') {
             this.lastAnnouncedPlaybackKey = null;
             return;
@@ -757,6 +759,38 @@ export class DiscordService {
         this.pendingPlaybackAnnouncements.add(key);
         void this.announcePlaybackStart(state, key);
     };
+
+    /**
+     * Sets the Discord voice-channel status for the actual playback destination.
+     * The channel name is never changed. A missing permission/API failure is
+     * logged and does not interrupt playback.
+     */
+    private async syncVoiceChannelStatus(state: PlaybackStateDto): Promise<void> {
+        const client = this.client;
+        if (!client?.isReady()) return;
+
+        const previous = this.voiceStatusChannelId;
+        const active = (state.mode === 'iptv' || state.mode === 'media')
+            ? state.voiceChannelId
+            : null;
+
+        if (previous && previous !== active) {
+            await client.rest.put(`/channels/${previous}/voice-status`, { body: { status: '' } }).catch(error => {
+                logger.debug(`Could not clear previous voice status: ${error instanceof Error ? error.message : String(error)}`);
+            });
+            this.voiceStatusChannelId = null;
+        }
+        if (!active) return;
+
+        const category = classifyPlaybackCategory(state.subtitle, state.title);
+        const status = `${category}: ${state.title?.trim() || 'Live stream'}`.slice(0, 500);
+        try {
+            await client.rest.put(`/channels/${active}/voice-status`, { body: { status } });
+            this.voiceStatusChannelId = active;
+        } catch (error) {
+            logger.warn(`Unable to set Discord voice-channel status for ${active}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
 
     /**
      * Announces each newly started IPTV or on-demand stream in the configured
@@ -789,11 +823,33 @@ export class DiscordService {
                 return;
             }
             const title = state.title?.trim() || (state.mode === 'iptv' ? 'IPTV channel' : 'on-demand media');
-            const message = state.mode === 'iptv'
+            const lines = [state.mode === 'iptv'
                 ? `@everyone 📺 **${title}** is now live.`
-                : `@everyone 🎬 **${title}** is now playing.`;
+                : `@everyone 🎬 **${title}** is now playing.`];
+
+            if (state.mode === 'iptv' && state.iptvChannelId != null) {
+                const channelRow = getChannelById(this.db, state.iptvChannelId);
+                if (channelRow?.tvgId) {
+                    const now = Math.floor(Date.now() / 1000);
+                    const programme = queryProgrammes(this.db, {
+                        start: now,
+                        end: now,
+                        channelTvgIds: [channelRow.tvgId],
+                    }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                    if (programme) {
+                        lines.push(`**Now playing:** ${programme.title}`);
+                        if (programme.category?.trim()) lines.push(`**Category:** ${programme.category.trim()}`);
+                        if (programme.startTimestamp > 0) {
+                            lines.push(`**Scheduled:** <t:${programme.startTimestamp}:F> (<t:${programme.startTimestamp}:R>)`);
+                        }
+                    }
+                }
+            }
+            if (state.voiceChannelName) lines.push(`**Discord destination:** ${state.voiceChannelName}`);
+            lines.push('Powered by: OrbisCast');
+
             await channel.send({
-                content: message,
+                content: lines.join('\\n'),
                 allowedMentions: { parse: ['everyone'] },
             });
             this.lastAnnouncedPlaybackKey = key;
@@ -807,6 +863,21 @@ export class DiscordService {
     private emit(): void {
         this.events.emit('discord', this.getStatus());
     }
+}
+
+function classifyPlaybackCategory(group: string | null, title: string | null): string {
+    const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
+    const categories: Array<[RegExp, string]> = [
+        [/\\bnfl\\b|football/, 'NFL'],
+        [/\\bnba\\b|basketball/, 'NBA'],
+        [/\\bnhl\\b|hockey/, 'NHL'],
+        [/\\bmlb\\b|baseball/, 'MLB'],
+        [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
+        [/\\batp\\b|\\bwta\\b|tennis/, 'Tennis'],
+        [/\\bnews\\b/, 'News'],
+        [/\\bmovie\\b|\\bfilm\\b|entertainment/, 'Entertainment'],
+    ];
+    return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
 
 async function fetchDiscordIdentity(token: string, bot: boolean): Promise<{ id: string; tag: string }> {
