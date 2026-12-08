@@ -119,11 +119,11 @@ export class EmbyProvider implements MediaProvider {
         params.set('DeviceId', this.options.clientIdentifier);
         params.set('VideoCodec', 'h264');
         params.set('AudioCodec', 'aac');
-        params.set('VideoBitrate', String(quality.bitrateKbps * 1000));
-        params.set('AudioBitrate', '192000');
+        params.set('VideoBitRate', String(quality.bitrateKbps * 1000));
+        params.set('AudioBitRate', '192000');
         params.set('MaxWidth', String(quality.width));
         params.set('MaxHeight', String(quality.height));
-        params.set('TranscodingMaxAudioChannels', '2');
+        params.set('MaxAudioChannels', '2');
         params.set('SegmentContainer', 'ts');
         params.set('MinSegments', '1');
         params.set('BreakOnNonKeyFrames', 'True');
@@ -140,15 +140,11 @@ export class EmbyProvider implements MediaProvider {
             stop: async () => {
                 const base = this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`;
                 const stopUrl = new URL('Videos/ActiveEncodings', base);
-                stopUrl.searchParams.set('deviceId', this.options.clientIdentifier);
-                stopUrl.searchParams.set('playSessionId', input.sessionId);
+                stopUrl.searchParams.set('DeviceId', this.options.clientIdentifier);
                 try {
                     await fetch(stopUrl, {
                         method: 'DELETE',
-                        headers: {
-                            Authorization: `MediaBrowser Token="${this.options.token}"`,
-                            'X-Emby-Token': this.options.token,
-                        },
+                        headers: { 'X-Emby-Token': this.options.token },
                     });
                 } catch {
                     // Active encodings expire on their own if the stop call fails.
@@ -166,10 +162,7 @@ export class EmbyProvider implements MediaProvider {
         if (!this.proxy) {
             this.proxy = new AuthProxy(
                 this.baseUrl,
-                {
-                    Authorization: `MediaBrowser Token="${this.options.token}"`,
-                    'X-Emby-Token': this.options.token,
-                },
+                { 'X-Emby-Token': this.options.token },
                 'Emby',
                 { stripSegmentParams: ['StartTimeTicks'] }
             );
