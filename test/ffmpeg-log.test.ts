@@ -87,7 +87,7 @@ describe('KEYFRAME_OPTIONS', () => {
 describe('IPTV Resilience FFmpeg profile', () => {
     it('adds resilient input probing, timestamp generation, corruption handling, and reconnect timeouts', () => {
         const options = profileInputOptions('iptv-resilience', 'iptv', 'https://provider.example/live.m3u8');
-        expect(options).toContain('+discardcorrupt+genpts');
+        expect(options).toContain('+genpts+discardcorrupt');
         expect(options).toContain('5000000');
         expect(options).toContain('30000000');
         expect(options).toContain('-reconnect');
