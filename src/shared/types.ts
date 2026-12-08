@@ -269,6 +269,10 @@ export interface SettingsDto {
         minimizeLatency: boolean;
         disableTranscode: boolean;
         defaultStreamTimeout: number;
+        /** Send @everyone when an IPTV or on-demand stream starts. */
+        announcePlaybackStarts: boolean;
+        /** Discord text-channel snowflake used for stream-start announcements. */
+        announcementChannelId: string;
     };
     playback: {
         /** Queue the next episode when the current one ends. */

@@ -107,6 +107,8 @@ let settings: SettingsDto = {
         minimizeLatency: true,
         disableTranscode: false,
         defaultStreamTimeout: 10,
+        announcePlaybackStarts: true,
+        announcementChannelId: '1579566421741011017',
     },
     playback: {
         autoplayNextEpisode: false,

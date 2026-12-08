@@ -32,6 +32,8 @@ describe('settings service', () => {
         expect(settings.getPlexConfig().channelName).toBe('Plex');
         expect(settings.getPlexConfig().defaultQuality).toBe('1080p-8');
         expect(publicSettings.stream.bitrateVideo).toBe(5000);
+        expect(publicSettings.stream.announcePlaybackStarts).toBe(true);
+        expect(publicSettings.stream.announcementChannelId).toBe('1579566421741011017');
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: false,
             autoSkipIntro: false,
@@ -63,7 +65,12 @@ describe('settings service', () => {
 
     it('persists updates across instances', () => {
         settings.update({
-            stream: { bitrateVideo: 9000, minimizeLatency: false },
+            stream: {
+                bitrateVideo: 9000,
+                minimizeLatency: false,
+                announcePlaybackStarts: false,
+                announcementChannelId: '123456789012345678',
+            },
             playback: { autoplayNextEpisode: true, autoSkipIntro: true },
             ui: { timezone: 'Europe/Ljubljana', logLevel: 'debug' },
             auth: { enabled: true },
@@ -74,6 +81,8 @@ describe('settings service', () => {
 
         expect(publicSettings.stream.bitrateVideo).toBe(9000);
         expect(publicSettings.stream.minimizeLatency).toBe(false);
+        expect(publicSettings.stream.announcePlaybackStarts).toBe(false);
+        expect(publicSettings.stream.announcementChannelId).toBe('123456789012345678');
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: true,
             autoSkipIntro: true,
@@ -125,6 +134,10 @@ describe('settings service', () => {
 
     it('rejects invalid quality values', () => {
         expect(() => settings.update({ plex: { defaultQuality: '8k' as never } })).toThrow();
+    });
+
+    it('rejects malformed Discord announcement channel IDs', () => {
+        expect(() => settings.update({ stream: { announcementChannelId: 'general-chat' } })).toThrow();
     });
 
     it('clears a token with an empty string', () => {
