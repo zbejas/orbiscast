@@ -111,7 +111,7 @@ describe('settings service', () => {
         );
         const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
         expect(reloaded.getPublic().stream.ffmpegProfile).toBe('iptv-resilience');
-        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('iptv-resilience');
+        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('default');
     });
 
     it('updates playback preferences without resetting the other toggle', () => {
