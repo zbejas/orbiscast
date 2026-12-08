@@ -704,14 +704,13 @@ export default function SettingsPage() {
                                                 ? 'Uses the fastest encoder for responsive playback without disabling on-demand input read-ahead.'
                                                 : form.ffmpegMediaProfile === 'quality'
                                                     ? 'Uses the medium H.264 encoder preset for higher visual quality; requires more CPU.'
-                                                    : 'IPTV-specific recovery flags are not applied to on-demand files; the on-demand watchdog and read-ahead remain in control.'}
+                                                    : 'Uses the medium H.264 encoder preset for higher visual quality; requires more CPU.'}
                                 >
                                     <Select id="ffmpeg-media-profile" value={form.ffmpegMediaProfile} onChange={(event) => updateField('ffmpegMediaProfile', event.target.value as SettingsForm['ffmpegMediaProfile'])}>
                                         <option value="default">Default</option>
                                         <option value="smooth">Smooth Playback</option>
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
-                                        <option value="iptv-resilience">IPTV Resilience</option>
                                     </Select>
                                 </Field>
                                 {form.ffmpegProfile === 'iptv-resilience' || form.ffmpegMediaProfile === 'iptv-resilience' ? (
