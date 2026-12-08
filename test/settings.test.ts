@@ -114,6 +114,25 @@ describe('settings service', () => {
         expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('default');
     });
 
+    it('migrates retired custom profiles to Default without discarding other stream settings', () => {
+        connection.sqlite.prepare('update settings set value = ? where key = ?').run(
+            JSON.stringify({
+                bitrateVideo: 6200,
+                bitrateVideoMax: 8200,
+                ffmpegProfile: 'custom',
+                ffmpegCustomArgs: '-threads 4 -preset veryfast',
+                ffmpegMediaProfile: 'custom',
+                ffmpegMediaCustomArgs: '-crf 22',
+            }),
+            'stream'
+        );
+        const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
+        expect(reloaded.getPublic().stream.bitrateVideo).toBe(6200);
+        expect(reloaded.getPublic().stream.bitrateVideoMax).toBe(8200);
+        expect(reloaded.getPublic().stream.ffmpegProfile).toBe('default');
+        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('default');
+    });
+
     it('updates playback preferences without resetting the other toggle', () => {
         settings.update({ playback: { autoplayNextEpisode: true, autoSkipIntro: true } });
         settings.update({ playback: { autoplayNextEpisode: false } });
