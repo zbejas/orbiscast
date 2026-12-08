@@ -267,9 +267,12 @@ describe('AuthProxy', () => {
 
         await fetch(`${proxyBase}/Videos/movie/master.m3u8?StartTimeTicks=600000000`);
         await fetch(`${proxyBase}/Videos/movie/0.ts?StartTimeTicks=600000000`);
+        await fetch(`${proxyBase}/Videos/movie/stream?StartTimeTicks=600000000`);
 
         expect(requests[0]).toContain('StartTimeTicks=600000000');
         expect(requests[1]).not.toContain('StartTimeTicks');
+        // Static Direct Stream must retain the initial resume/seek offset.
+        expect(requests[2]).toContain('StartTimeTicks=600000000');
         await proxy.stop();
     });
 

@@ -71,7 +71,9 @@ export class AuthProxy {
 
     private handle(path: string, incoming: IncomingHttpHeaders, res: ServerResponse): void {
         const target = new URL(path.replace(/^\/+/, ''), this.base);
-        if (!target.pathname.toLowerCase().endsWith('.m3u8')) {
+        const isManifest = target.pathname.toLowerCase().endsWith('.m3u8');
+        const isStaticMediaStream = /\/stream$/i.test(target.pathname);
+        if (!isManifest && !isStaticMediaStream) {
             for (const param of this.options.stripSegmentParams ?? []) {
                 target.searchParams.delete(param);
             }
