@@ -137,6 +137,7 @@ let playback: PlaybackStateDto = {
     sourceId: null,
     sourceName: null,
     sourceKind: null,
+    iptvChannelId: null,
 };
 
 const discordStatus: DiscordStatusDto = {
