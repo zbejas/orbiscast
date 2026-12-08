@@ -100,6 +100,8 @@ export interface GuildDto {
     name: string;
     iconUrl: string | null;
     allowedRoleIds: string[];
+    /** Per-server automatic IPTV category to voice-channel id assignments. */
+    voiceRoutes: Record<string, string>;
     roles: RoleDto[];
     voiceChannels: VoiceChannelDto[];
 }
