@@ -36,6 +36,7 @@ import {
     useSaveDiscordTokens,
     useSetGuildRoles,
     useSetGuildVoiceRoutes,
+    useTestVoiceChannel,
     useValidateDiscord,
 } from '@/lib/hooks';
 import { formatCount } from '@/lib/format';
@@ -120,11 +121,13 @@ function GuildAccess({
     initiallyOpen,
     onRoleChange,
     onVoiceRoutesChange,
+    onTestVoiceChannel,
 }: {
     guild: GuildDto;
     initiallyOpen: boolean;
     onRoleChange: (guild: GuildDto, roleIds: string[]) => void;
     onVoiceRoutesChange: (guild: GuildDto, routes: Record<string, string>) => void;
+    onTestVoiceChannel: (guild: GuildDto, channelId: string) => void;
 }) {
     const [open, setOpen] = useState(initiallyOpen);
     return (
@@ -205,23 +208,33 @@ function GuildAccess({
                             const assigned = guild.voiceRoutes?.[category] ?? '';
                             const stillAvailable = guild.voiceChannels.some(channel => channel.id === assigned);
                             return (
-                                <label key={category} className="block text-xs text-text-muted">
-                                    {category}
-                                    <select
-                                        value={assigned}
-                                        onChange={event => {
-                                            const next = { ...(guild.voiceRoutes ?? {}) };
-                                            if (event.target.value) next[category] = event.target.value;
-                                            else delete next[category];
-                                            onVoiceRoutesChange(guild, next);
-                                        }}
-                                        className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                <div key={category} className="flex items-end gap-2">
+                                    <label className="block min-w-0 flex-1 text-xs text-text-muted">
+                                        {category}
+                                        <select
+                                            value={assigned}
+                                            onChange={event => {
+                                                const next = { ...(guild.voiceRoutes ?? {}) };
+                                                if (event.target.value) next[category] = event.target.value;
+                                                else delete next[category];
+                                                onVoiceRoutesChange(guild, next);
+                                            }}
+                                            className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                        >
+                                            <option value="">Not assigned</option>
+                                            {!stillAvailable && assigned ? <option value={assigned}>Unavailable — choose a replacement</option> : null}
+                                            {guild.voiceChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+                                        </select>
+                                    </label>
+                                    <button
+                                        type="button"
+                                        disabled={!assigned || !stillAvailable}
+                                        onClick={() => onTestVoiceChannel(guild, assigned)}
+                                        className={buttonStyles({ variant: 'secondary', size: 'sm' })}
                                     >
-                                        <option value="">Not assigned</option>
-                                        {!stillAvailable && assigned ? <option value={assigned}>Unavailable — choose a replacement</option> : null}
-                                        {guild.voiceChannels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-                                    </select>
-                                </label>
+                                        Test
+                                    </button>
+                                </div>
                             );
                         })}
                     </div>
@@ -520,6 +533,7 @@ export default function DiscordPage() {
     const joinStreamer = useJoinStreamer();
     const setRoles = useSetGuildRoles();
     const setVoiceRoutes = useSetGuildVoiceRoutes();
+    const testVoiceChannel = useTestVoiceChannel();
     const toast = useToast();
 
     const [botToken, setBotToken] = useState('');
@@ -795,6 +809,23 @@ export default function DiscordPage() {
                                                     description: errorMessage(error),
                                                     tone: 'error',
                                                 }),
+                                        }
+                                    )
+                                }
+                                onTestVoiceChannel={(target, channelId) =>
+                                    testVoiceChannel.mutate(
+                                        { guildId: target.id, channelId },
+                                        {
+                                            onSuccess: result => toast({
+                                                title: result.ok ? 'Voice destination verified' : 'Voice destination check failed',
+                                                description: result.message,
+                                                tone: result.ok ? 'success' : 'error',
+                                            }),
+                                            onError: error => toast({
+                                                title: 'Voice destination check failed',
+                                                description: errorMessage(error),
+                                                tone: 'error',
+                                            }),
                                         }
                                     )
                                 }
