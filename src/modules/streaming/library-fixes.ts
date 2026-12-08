@@ -4,6 +4,8 @@ import { getLogger } from '../../utils/logger';
 
 const logger = getLogger();
 
+let fixesPromise: Promise<void> | null = null;
+
 /**
  * Correct signed Exp-Golomb mapping from the H.264 spec (9.1.1):
  * se(v) = 0 -> 0, positive v -> 2v - 1, negative v -> -2v.
