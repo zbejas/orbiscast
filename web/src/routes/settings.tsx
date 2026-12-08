@@ -15,7 +15,6 @@ import {
     Skeleton,
     StatusPill,
     Switch,
-    Textarea,
     buttonStyles,
     useToast,
 } from '@/components';
