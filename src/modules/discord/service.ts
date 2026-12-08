@@ -213,6 +213,7 @@ export class DiscordService {
                           name: guild.name,
                           iconUrl: guild.iconURL({ size: 64 }),
                           allowedRoleIds: settings?.allowedRoleIds ?? [],
+                          voiceRoutes: settings?.voiceRoutes ?? {},
                           roles: guild.roles.cache
                               .filter(role => role.id !== guild.id)
                               .map(role => ({ id: role.id, name: role.name, color: role.color }))
@@ -236,6 +237,21 @@ export class DiscordService {
             streamerGuildIds: getStreamerGuildIds(),
             streamerJoin: this.onboarding.getState(),
         };
+    }
+
+    /**
+     * Resolves a configured voice destination for an IPTV programme category.
+     * Invalid or stale assignments are never used.
+     */
+    resolveVoiceChannel(guildId: string, categoryText: string): string | null {
+        const guild = this.getStatus().guilds.find(item => item.id === guildId);
+        if (!guild) return null;
+        const routes = getGuildSettings(this.db, guildId).voiceRoutes;
+        const category = classifyPlaybackCategory(categoryText, null);
+        const selected = routes[category] ??
+            (category !== 'Live Stream' ? routes['Other Sports'] : undefined) ??
+            routes['Live Stream'];
+        return selected && guild.voiceChannels.some(channel => channel.id === selected) ? selected : null;
     }
 
     /**
@@ -956,12 +972,13 @@ export class DiscordService {
 function classifyPlaybackCategory(group: string | null, title: string | null): string {
     const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
     const categories: Array<[RegExp, string]> = [
-        [/\\bnfl\\b|football/, 'NFL'],
+        [/\\bnfl\\b|american football/, 'NFL'],
         [/\\bnba\\b|basketball/, 'NBA'],
         [/\\bnhl\\b|hockey/, 'NHL'],
         [/\\bmlb\\b|baseball/, 'MLB'],
         [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
         [/\\batp\\b|\\bwta\\b|tennis/, 'Tennis'],
+        [/\\bncaaf\\b|\\bncaab\\b|\\bcollege football\\b|\\bcollege basketball\\b|\\bnhl\\b|\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b/, 'Other Sports'],
         [/\\bnews\\b/, 'News'],
         [/\\bmovie\\b|\\bfilm\\b|entertainment/, 'Entertainment'],
     ];
