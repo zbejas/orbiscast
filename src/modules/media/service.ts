@@ -754,7 +754,7 @@ export class MediaService implements MediaPlaybackProvider {
                     await prepared.stop();
                     return { ok: false, message: 'Playback changed before the subtitle switch.' };
                 }
-                const replaced = await replaceMediaStreamingSource(prepared.url);
+                const replaced = await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []);
                 if (!replaced) {
                     await prepared.stop();
                     return { ok: false, message: 'The media stream is not active.' };
@@ -1280,7 +1280,7 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return { ok: false, message: 'Playback changed before the seek.' };
             }
-            const replaced = await replaceMediaStreamingSource(prepared.url);
+            const replaced = await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []);
             if (!replaced) {
                 await prepared.stop();
                 return { ok: false, message: 'The media stream is not active.' };
@@ -1396,7 +1396,7 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return false;
             }
-            if (!(await replaceMediaStreamingSource(prepared.url))) {
+            if (!(await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []))) {
                 await prepared.stop();
                 return false;
             }
