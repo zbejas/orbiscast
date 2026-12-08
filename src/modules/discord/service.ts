@@ -769,7 +769,8 @@ export class DiscordService {
             const guild = client.guilds.cache.get(state.guildId);
             const channel = guild?.systemChannel;
             if (!guild || !channel) return;
-            const member = guild.members.me ?? client.user;
+            const member = guild.members.me;
+            if (!member) return;
             const permissions = channel.permissionsFor(member);
             if (!permissions?.has(PermissionFlagsBits.SendMessages) ||
                 !permissions.has(PermissionFlagsBits.MentionEveryone)) {
