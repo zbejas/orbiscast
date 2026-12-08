@@ -15,6 +15,8 @@ import { createAuthAdapter } from '../../src/web/auth';
 import { createApp } from '../../src/web/app';
 import {
     createMediaSource,
+    getGuildSettings,
+    upsertGuildSettings,
     replaceSourceChannels,
     replaceSourceProgrammes,
     upsertMediaHistory,
@@ -554,6 +556,33 @@ describe('API', () => {
 
         expect(response.body.error.code).toBe('voice_channel_unavailable');
         expect(response.body.error.message).toContain('no longer available');
+    });
+
+    it('persists Discord voice routes independently for each server', () => {
+        upsertGuildSettings(connection.db, 'guild-one', ['role-one'], true, {
+            NFL: 'voice-nfl',
+            'Live Stream': 'voice-live',
+        });
+        upsertGuildSettings(connection.db, 'guild-two', ['role-two'], true, {
+            NBA: 'voice-nba',
+        });
+
+        expect(getGuildSettings(connection.db, 'guild-one')).toEqual({
+            guildId: 'guild-one',
+            allowedRoleIds: ['role-one'],
+            voiceRoutes: { NFL: 'voice-nfl', 'Live Stream': 'voice-live' },
+            enabled: true,
+        });
+        expect(getGuildSettings(connection.db, 'guild-two').voiceRoutes).toEqual({
+            NBA: 'voice-nba',
+        });
+
+        // Updating role permissions must not erase the server's routing map.
+        upsertGuildSettings(connection.db, 'guild-one', ['role-updated'], true);
+        expect(getGuildSettings(connection.db, 'guild-one').voiceRoutes).toEqual({
+            NFL: 'voice-nfl',
+            'Live Stream': 'voice-live',
+        });
     });
 
     it('reports Discord token state without secrets', async () => {
