@@ -155,6 +155,7 @@ interface ChannelMarkProps {
     name: string;
     size?: 'sm' | 'md' | 'lg';
     className?: string;
+    src?: string | null;
 }
 
 const MARK_SIZES = {
@@ -163,17 +164,28 @@ const MARK_SIZES = {
     lg: 'h-16 w-16 rounded-xl text-lg',
 } as const;
 
-export function ChannelMark({ name, size = 'md', className }: ChannelMarkProps) {
+export function ChannelMark({ name, size = 'md', className, src }: ChannelMarkProps) {
     const hash = hashSeed(name);
     const [, accent, ink] = PALETTES[hash % PALETTES.length];
     const style = { '--oc-mark-accent': accent, '--oc-mark-ink': ink } as CSSProperties;
+    const [failedSrc, setFailedSrc] = useState<string | null>(null);
+    const showImage = Boolean(src) && failedSrc !== src;
     return (
         <span
             aria-hidden="true"
-            className={cn('oc-channel-mark shrink-0', MARK_SIZES[size], className)}
+            className={cn('oc-channel-mark flex shrink-0 items-center justify-center overflow-hidden', MARK_SIZES[size], className)}
             style={style}
         >
-            {initials(name)}
+            {showImage ? (
+                <img
+                    src={src ?? undefined}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-contain"
+                    onError={() => setFailedSrc(src ?? null)}
+                />
+            ) : initials(name)}
         </span>
     );
 }

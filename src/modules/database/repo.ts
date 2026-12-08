@@ -286,7 +286,7 @@ export function replaceSourceChannels(
                     groupTitle: channel.groupTitle ?? null,
                     streamUrl: channel.streamUrl,
                     country: channel.country ?? null,
-                    visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), eq(iptvGroupVisibility.groupTitle, channel.groupTitle))).get()?.visible) : false,
+                    visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), sql`lower(trim(${iptvGroupVisibility.groupTitle})) = lower(trim(${channel.groupTitle}))`)).get()?.visible) : false,
                     lastSeenAt: syncToken,
                     createdAt: now,
                     updatedAt: now,
@@ -300,7 +300,7 @@ export function replaceSourceChannels(
                         groupTitle: channel.groupTitle ?? null,
                         streamUrl: channel.streamUrl,
                         country: channel.country ?? null,
-                        visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), eq(iptvGroupVisibility.groupTitle, channel.groupTitle))).get()?.visible) : false,
+                        visible: channel.groupTitle ? Boolean(tx.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility).where(and(eq(iptvGroupVisibility.sourceId, sourceId), sql`lower(trim(${iptvGroupVisibility.groupTitle})) = lower(trim(${channel.groupTitle}))`)).get()?.visible) : false,
                         lastSeenAt: syncToken,
                         updatedAt: now,
                     },
@@ -507,34 +507,93 @@ export function listChannelGroups(db: Db, sourceId?: number): string[] {
  * Lists current playlist groups with their saved visibility selection.
  */
 export function listChannelGroupSettings(db: Db, sourceId?: number) {
-    const where = sourceId !== undefined ? eq(channels.sourceId, sourceId) : undefined;
-    const rows = db.selectDistinct({
+    const savedRows = db.select({
+        sourceId: iptvGroupVisibility.sourceId,
+        sourceName: iptvSources.name,
+        group: iptvGroupVisibility.groupTitle,
+        visible: iptvGroupVisibility.visible,
+    }).from(iptvGroupVisibility).innerJoin(iptvSources, eq(iptvGroupVisibility.sourceId, iptvSources.id))
+      .where(sourceId !== undefined ? eq(iptvGroupVisibility.sourceId, sourceId) : undefined)
+      .all();
+
+    const groups = new Map<string, {
+        sourceId: number;
+        sourceName: string;
+        group: string;
+        visible: boolean;
+        channelCount: number;
+    }>();
+
+    // Start with saved preferences so groups remain visible in the UI even
+    // while Dispatcharr temporarily removes every channel in that group.
+    for (const row of savedRows) {
+        const key = `${row.sourceId}:${row.group.trim().toLocaleLowerCase()}`;
+        groups.set(key, {
+            sourceId: row.sourceId,
+            sourceName: row.sourceName,
+            group: row.group,
+            visible: row.visible,
+            channelCount: 0,
+        });
+    }
+
+    const liveRows = db.selectDistinct({
         sourceId: channels.sourceId,
         sourceName: iptvSources.name,
         group: channels.groupTitle,
     }).from(channels).innerJoin(iptvSources, eq(channels.sourceId, iptvSources.id))
-      .where(where).orderBy(asc(iptvSources.name), asc(channels.groupTitle)).all();
-    return rows.filter(row => Boolean(row.group)).map(row => {
-        const saved = db.select({ visible: iptvGroupVisibility.visible }).from(iptvGroupVisibility)
-            .where(and(eq(iptvGroupVisibility.sourceId, row.sourceId), eq(iptvGroupVisibility.groupTitle, row.group!))).get();
-        const count = db.select({ count: sql<number>`count(*)` }).from(channels)
-            .where(and(eq(channels.sourceId, row.sourceId), eq(channels.groupTitle, row.group!))).get()?.count ?? 0;
-        return { sourceId: row.sourceId, sourceName: row.sourceName, group: row.group!, visible: saved?.visible ?? false, channelCount: count };
-    });
+      .where(sourceId !== undefined ? eq(channels.sourceId, sourceId) : undefined)
+      .all();
+
+    for (const row of liveRows) {
+        if (!row.group?.trim()) continue;
+        const key = `${row.sourceId}:${row.group.trim().toLocaleLowerCase()}`;
+        const saved = groups.get(key);
+        const channelCount = db.select({ count: sql<number>`count(*)` }).from(channels)
+            .where(and(
+                eq(channels.sourceId, row.sourceId),
+                sql`lower(trim(${channels.groupTitle})) = lower(trim(${row.group}))`
+            )).get()?.count ?? 0;
+        groups.set(key, {
+            sourceId: row.sourceId,
+            sourceName: row.sourceName,
+            group: row.group,
+            visible: saved?.visible ?? false,
+            channelCount,
+        });
+    }
+
+    return [...groups.values()].sort((a, b) =>
+        a.sourceName.localeCompare(b.sourceName) || a.group.localeCompare(b.group)
+    );
 }
 
 /**
  * Saves a group's visibility and applies it to every currently available channel.
+ * Matching is case/outer-whitespace insensitive so harmless provider formatting
+ * changes do not discard an operator's saved choice.
  */
 export function setChannelGroupVisibility(db: Db, sourceId: number, group: string, visible: boolean): number {
     const now = Date.now();
-    db.insert(iptvGroupVisibility).values({ sourceId, groupTitle: group, visible, updatedAt: now })
-        .onConflictDoUpdate({
-            target: [iptvGroupVisibility.sourceId, iptvGroupVisibility.groupTitle],
-            set: { visible, updatedAt: now },
-        }).run();
+    const existing = db.select({ id: iptvGroupVisibility.id }).from(iptvGroupVisibility)
+        .where(and(
+            eq(iptvGroupVisibility.sourceId, sourceId),
+            sql`lower(trim(${iptvGroupVisibility.groupTitle})) = lower(trim(${group}))`
+        )).get();
+
+    if (existing) {
+        db.update(iptvGroupVisibility)
+            .set({ groupTitle: group, visible, updatedAt: now })
+            .where(eq(iptvGroupVisibility.id, existing.id)).run();
+    } else {
+        db.insert(iptvGroupVisibility).values({ sourceId, groupTitle: group, visible, updatedAt: now }).run();
+    }
+
     return db.update(channels).set({ visible, updatedAt: now })
-        .where(and(eq(channels.sourceId, sourceId), eq(channels.groupTitle, group))).run().changes;
+        .where(and(
+            eq(channels.sourceId, sourceId),
+            sql`lower(trim(${channels.groupTitle})) = lower(trim(${group}))`
+        )).run().changes;
 }
 
 /**
