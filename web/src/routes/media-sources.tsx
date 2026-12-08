@@ -75,7 +75,7 @@ function emptySourceForm(kind: MediaSourceKind): SourceFormState {
         name: '',
         serverUrl: '',
         token: '',
-        channelName: kind === 'jellyfin' ? 'Jellyfin' : 'Plex',
+        channelName: kind === 'emby' ? 'Emby' : kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex',
         idleMinutes: '5',
         emptyGraceSeconds: '30',
         defaultQuality: '1080p-8',
@@ -350,7 +350,7 @@ function SourceForm({
                     {source ? `Edit ${source.name}` : 'Add media source'}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-text-muted">
-                    Plex and Jellyfin servers are saved separately. Each one gets a virtual Discord
+                    Plex, Jellyfin, and Emby servers are saved separately. Each one gets a virtual Discord
                     channel.
                 </p>
             </div>
@@ -378,13 +378,14 @@ function SourceForm({
                                 if (!isEdit && !form.name) {
                                     set('name', kind === 'jellyfin' ? 'Jellyfin' : 'Plex');
                                 }
-                                if (!isEdit && form.channelName === 'Plex' && kind === 'jellyfin') {
+                                if (!isEdit && form.channelName === 'Plex' && kind === 'jellyfin' || kind === 'emby') {
                                     set('channelName', 'Jellyfin');
                                 }
                             }}
                         >
                             <option value="plex">Plex</option>
                             <option value="jellyfin">Jellyfin</option>
+                            <option value="emby">Emby</option>
                         </Select>
                     </Field>
                     <Field
@@ -407,7 +408,7 @@ function SourceForm({
                         label="Server URL"
                         htmlFor="source-url"
                         hint={
-                            form.kind === 'jellyfin'
+                            form.kind === 'jellyfin' || form.kind === 'emby'
                                 ? 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.'
                                 : 'Include the scheme and port, for example https://plex.example.com:32400.'
                         }
@@ -421,7 +422,7 @@ function SourceForm({
                             value={form.serverUrl}
                             onChange={(event) => set('serverUrl', event.target.value)}
                             placeholder={
-                                form.kind === 'jellyfin'
+                                form.kind === 'jellyfin' || form.kind === 'emby'
                                     ? 'https://jellyfin.example.com'
                                     : 'https://plex.example.com:32400'
                             }
@@ -431,13 +432,15 @@ function SourceForm({
                         />
                     </Field>
                     <Field
-                        label={form.kind === 'jellyfin' ? 'API key' : 'Plex token'}
+                        label={form.kind === 'plex' ? 'Plex token' : 'API key'}
                         htmlFor="source-token"
                         hint={
                             source?.tokenSet
                                 ? `Stored value ending ${source.tokenLast4 ?? '••••'}. Leave blank to keep it.`
-                                : form.kind === 'jellyfin'
-                                  ? 'Create an API key in the Jellyfin dashboard under API Keys.'
+                                : form.kind === 'emby'
+                                  ? 'Create an API key in the Emby Server dashboard under API Keys.'
+                                  : form.kind === 'jellyfin'
+                                    ? 'Create an API key in the Jellyfin dashboard under API Keys.'
                                   : 'Copy the token from a Plex client or the Plex web app.'
                         }
                         error={errors.token}
@@ -627,7 +630,7 @@ function SourceCard({
                         <h2 className="truncate text-base font-semibold tracking-[-0.01em] text-text">{source.name}</h2>
                         <StatusPill tone={status.tone}>{status.label}</StatusPill>
                         <span className="rounded-full border border-border/60 bg-raised/60 px-2 py-0.5 text-[11px] font-medium text-text-muted">
-                            {source.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'}
+                            {source.kind === 'emby' ? 'Emby' : source.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'}
                         </span>
                     </div>
                     <p className="mt-1.5 truncate text-xs text-text-muted">{source.serverUrl}</p>
@@ -765,7 +768,7 @@ export default function MediaSourcesPage() {
                 meta={
                     list.length > 0
                         ? `${list.length} source${list.length === 1 ? '' : 's'} · ${connected} connected`
-                        : 'Plex and Jellyfin management'
+                        : 'Plex, Jellyfin, and Emby management'
                 }
                 actions={
                     <>
@@ -841,7 +844,7 @@ export default function MediaSourcesPage() {
                         <EmptyState
                             icon={Server}
                             title="No media sources"
-                            description="Add a Plex or Jellyfin server to browse libraries and open a virtual channel in Discord."
+                            description="Add a Plex, Jellyfin, or Emby server to browse libraries and open a virtual channel in Discord."
                             action={
                                 <Button
                                     variant="primary"
