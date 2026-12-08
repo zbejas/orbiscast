@@ -23,7 +23,7 @@ const ffmpegCustomArgsSchema = z.string().max(1000).refine(value => {
     const safeValue = /^[a-zA-Z0-9_.:+-]{1,64}$/;
     if (args.length > 20 || args.length % 2 !== 0) return false;
     for (let i = 0; i < args.length; i += 2) {
-        if (!allowed.has(args[i]) || !safeValue.test(args[i + 1]) || args[i + 1].startsWith('-')) return false;
+        if (!allowed.has(args[i]!) || !safeValue.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) return false;
     }
     return true;
 }, 'Custom FFmpeg arguments must use approved flag/value pairs (maximum 10 pairs).');
