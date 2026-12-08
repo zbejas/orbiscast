@@ -270,7 +270,6 @@ export interface SettingsDto {
     stream: {
         bitrateVideo: number;
         bitrateVideoMax: number;
-        minimizeLatency: boolean;
         disableTranscode: boolean;
         defaultStreamTimeout: number;
         /** Send @everyone when an IPTV or on-demand stream starts. */
