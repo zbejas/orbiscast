@@ -181,7 +181,7 @@ iptv | media -> idle on stop, natural end, or queue end
 
 ## Streaming library
 
-- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer, contains frame-preparation errors, and floors the WebRTC video pacer at 2.5x the configured maximum bitrate. The pacer floor stops keyframe bursts from collapsing during low-motion scenes. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
+- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer and contains frame-preparation errors. Preserve the Discord library's adaptive `BitrateCalculator` and `PacingHandler`; do not add a fixed pacer bitrate floor. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
 - Do not use the library's `minimizeLatency` option; it passes the invalid `-flags lowdelay`. The explicit Low Latency preset owns the valid `low_delay` input options and is restricted to live IPTV.
 - Keep the Discord output keyframe recovery cadence at one second (`KEYFRAME_OPTIONS`). Do not lengthen the GOP without measured join/recovery and packet-delivery evidence.
 - FFmpeg stderr is kept in a bounded tail and logged on failure through `redactSecrets`, so provider credentials stay out of logs.
