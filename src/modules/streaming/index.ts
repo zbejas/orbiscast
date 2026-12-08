@@ -107,7 +107,7 @@ function attachJoinListener(): void {
  * @param next - Stream settings from SQLite
  */
 function parseCustomFfmpegArgs(value: string): string[] {
-    const args = value.trim().split(/\\s+/).filter(Boolean);
+    const args = value.trim().split(/\s+/).filter(Boolean);
     const allowed = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
     const valuePattern = /^(?:[a-zA-Z0-9_.:+-]{1,64})$/;
     if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
