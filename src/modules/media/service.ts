@@ -40,6 +40,7 @@ import { createMediaProvider } from './providers';
 import { discordHeightForQuality } from './quality';
 import { isPlaybackComplete, resolveResumePosition } from './resume';
 import type { MediaItem, MediaItemDetail, MediaProvider, MediaStream, PreparedPlayback } from './types';
+import { resolveSubtitleStreamIndex } from './subtitle-selection';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import {
@@ -87,6 +88,8 @@ interface CurrentPlayback {
     detail: MediaItemDetail;
     sessionId: string;
     url: string;
+    /** FFmpeg input options belonging to the currently prepared provider source. */
+    inputOptions: string[];
     positionSeconds: number;
     startedAt: number;
     subtitleStreamIndex: number | null;
@@ -752,7 +755,7 @@ export class MediaService implements MediaPlaybackProvider {
                     await prepared.stop();
                     return { ok: false, message: 'Playback changed before the subtitle switch.' };
                 }
-                const replaced = await replaceMediaStreamingSource(prepared.url);
+                const replaced = await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []);
                 if (!replaced) {
                     await prepared.stop();
                     return { ok: false, message: 'The media stream is not active.' };
@@ -769,6 +772,7 @@ export class MediaService implements MediaPlaybackProvider {
 
                 current.sessionId = sessionId;
                 current.url = prepared.url;
+                current.inputOptions = prepared.inputOptions ?? [];
                 current.stopSession = prepared.stop;
                 current.subtitleStreamIndex = subtitleStreamIndex;
                 current.positionSeconds = position;
@@ -1277,7 +1281,7 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return { ok: false, message: 'Playback changed before the seek.' };
             }
-            const replaced = await replaceMediaStreamingSource(prepared.url);
+            const replaced = await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []);
             if (!replaced) {
                 await prepared.stop();
                 return { ok: false, message: 'The media stream is not active.' };
@@ -1290,6 +1294,7 @@ export class MediaService implements MediaPlaybackProvider {
 
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
             current.stopSession = prepared.stop;
             current.positionSeconds = target;
             current.startedAt = Date.now();
@@ -1392,12 +1397,13 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return false;
             }
-            if (!(await replaceMediaStreamingSource(prepared.url))) {
+            if (!(await replaceMediaStreamingSource(prepared.url, prepared.inputOptions ?? []))) {
                 await prepared.stop();
                 return false;
             }
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
             current.stopSession = prepared.stop;
             current.positionSeconds = position;
             current.startedAt = Date.now();
@@ -1425,7 +1431,11 @@ export class MediaService implements MediaPlaybackProvider {
                 url: current.url,
             },
             {
+                inputOptions: current.inputOptions,
                 maxHeight: discordHeightForQuality(current.quality),
+                subtitleSafeAreaPx: current.subtitleStreamIndex !== null
+                    ? Math.round(discordHeightForQuality(current.quality) * 0.04)
+                    : 0,
                 onStall: stalledForMs => this.recoverStalledPlayback(current, stalledForMs),
             }
         );
@@ -1613,6 +1623,7 @@ export class MediaService implements MediaPlaybackProvider {
             detail,
             sessionId,
             url: prepared.url,
+            inputOptions: prepared.inputOptions ?? [],
             positionSeconds: offsetSeconds,
             startedAt: Date.now(),
             subtitleStreamIndex,
@@ -1998,31 +2009,4 @@ function labelFor(kind: MediaSourceKind): string {
     return kind === 'emby' ? 'Emby' : kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
 }
 
-function resolveSubtitleStreamIndex(streams: MediaStream[], mode: string | number): number | null {
-    if (mode === 'off') {
-        return null;
-    }
 
-    const candidates = streams.filter(stream => stream.burnable);
-    if (candidates.length === 0) {
-        return null;
-    }
-
-    if (mode === 'auto' || mode === '' || mode === undefined) {
-        const preferred =
-            candidates.find(stream => stream.default) ??
-            candidates.find(stream => stream.forced) ??
-            candidates[0];
-        return preferred?.index ?? null;
-    }
-
-    const id = Number(mode);
-    if (!Number.isFinite(id)) {
-        return candidates[0]?.index ?? null;
-    }
-    const byId = candidates.find(stream => stream.id === id);
-    if (byId) return byId.index;
-    const byIndex = candidates.find(stream => stream.index === id);
-    if (byIndex) return byIndex.index;
-    return candidates[0]?.index ?? null;
-}

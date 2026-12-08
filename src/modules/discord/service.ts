@@ -19,7 +19,7 @@ import {
 } from 'discord.js';
 import { EventEmitter } from 'node:events';
 import type { Db } from '../database/client';
-import { channelRef, findVisibleChannelByRef, getGuildSettings, listGuildSettings, listVisibleChannels, queryProgrammes } from '../database/repo';
+import { channelRef, findVisibleChannelByRef, getChannelById, getGuildSettings, listGuildSettings, listVisibleChannels, queryProgrammes } from '../database/repo';
 import type { SettingsService } from '../settings';
 import type { PlaybackEngine } from '../playback/engine';
 import type { IptvService } from '../iptv/service';
@@ -40,6 +40,101 @@ import type { ConnectionState, DiscordStatusDto, GuildDto, PlaybackStateDto } fr
 import type { ProgrammeEntry } from '../../interfaces/iptv';
 
 const logger = getLogger();
+
+type EspnOdds = { spread: string; total: string; moneyline: string; source: string };
+type EspnSport = { sport: string; league: string };
+
+const ESPN_SPORTS: Array<{ keywords: string[]; sport: string; league: string }> = [
+    { keywords: ['nfl', 'national football league'], sport: 'football', league: 'nfl' },
+    { keywords: ['ncaaf', 'college football', 'ncaa football'], sport: 'football', league: 'college-football' },
+    { keywords: ['nba'], sport: 'basketball', league: 'nba' },
+    { keywords: ['ncaab', 'college basketball', 'ncaa basketball'], sport: 'basketball', league: 'mens-college-basketball' },
+    { keywords: ['wnba'], sport: 'basketball', league: 'wnba' },
+    { keywords: ['nhl'], sport: 'hockey', league: 'nhl' },
+    { keywords: ['mlb', 'baseball'], sport: 'baseball', league: 'mlb' },
+    { keywords: ['epl', 'premier league'], sport: 'soccer', league: 'eng.1' },
+    { keywords: ['mls'], sport: 'soccer', league: 'usa.1' },
+];
+
+const espnOddsCache = new Map<string, { expiresAt: number; events: unknown[] }>();
+
+function resolveEspnSport(category: string, channelName: string, title: string): EspnSport | null {
+    const haystack = `${category} ${channelName} ${title}`.toLowerCase();
+    const match = ESPN_SPORTS.find(item => item.keywords.some(keyword => haystack.includes(keyword)));
+    return match ? { sport: match.sport, league: match.league } : null;
+}
+
+function readEspnOdds(event: any): EspnOdds | null {
+    const competition = event?.competitions?.[0];
+    const competitors = competition?.competitors ?? [];
+    if (competitors.length < 2) return null;
+    const home = competitors.find((item: any) => item.homeAway === 'home') ?? competitors[0];
+    const away = competitors.find((item: any) => item.homeAway === 'away') ?? competitors[1];
+    const odds = competition?.odds?.[0] ?? {};
+    const pointSpread = odds.pointSpread ?? {};
+    const homeSpread = pointSpread.home?.close?.line ?? pointSpread.home?.open?.line;
+    const awaySpread = pointSpread.away?.close?.line ?? pointSpread.away?.open?.line;
+    const spread = homeSpread !== undefined && homeSpread !== null && homeSpread !== ''
+        ? `${home.team?.abbreviation ?? 'Home'} ${homeSpread}`
+        : awaySpread !== undefined && awaySpread !== null && awaySpread !== ''
+            ? `${away.team?.abbreviation ?? 'Away'} ${awaySpread}`
+            : String(odds.details ?? '');
+    const total = odds.overUnder === undefined || odds.overUnder === null ? '' : String(odds.overUnder);
+    const moneyline = odds.moneyline ?? {};
+    const homeMl = moneyline.home?.close?.odds ?? moneyline.home?.open?.odds ?? '';
+    const awayMl = moneyline.away?.close?.odds ?? moneyline.away?.open?.odds ?? '';
+    const ml = homeMl !== '' || awayMl !== ''
+        ? `${home.team?.abbreviation ?? 'Home'} ${homeMl || 'N/A'} / ${away.team?.abbreviation ?? 'Away'} ${awayMl || 'N/A'}`
+        : '';
+    if (!spread && !total && !ml) return null;
+    return { spread, total, moneyline: ml, source: odds.provider?.name ?? odds.provider?.displayName ?? 'ESPN scoreboard' };
+}
+
+function matchEspnEvent(events: unknown[], title: string): EspnOdds | null {
+    const normalized = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!normalized) return null;
+    const tokens = normalized.split(/\s+/).filter(token => token.length >= 3);
+    const candidates = events.map((event: any) => {
+        const competition = event?.competitions?.[0];
+        const names = (competition?.competitors ?? []).flatMap((item: any) => [
+            item.team?.displayName, item.team?.shortDisplayName, item.team?.abbreviation
+        ]).filter(Boolean).map((value: string) => String(value).toLowerCase());
+        const matched = names.filter((name: string) => normalized.includes(name) || name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word)));
+        return { event, score: matched.length };
+    }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
+    return candidates[0] ? readEspnOdds(candidates[0].event) : null;
+}
+
+async function fetchEspnOdds(sport: EspnSport, title: string): Promise<EspnOdds | null> {
+    const now = new Date();
+    const dates = [0, 1].map(offset => {
+        const date = new Date(now);
+        date.setUTCDate(date.getUTCDate() + offset);
+        return date.toISOString().slice(0, 10).replace(/-/g, '');
+    });
+    for (const date of dates) {
+        const key = `${sport.sport}/${sport.league}/${date}`;
+        let events = espnOddsCache.get(key)?.events;
+        if (!events || (espnOddsCache.get(key)?.expiresAt ?? 0) <= Date.now()) {
+            try {
+                const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${sport.sport}/${sport.league}/scoreboard?dates=${date}`, {
+                    headers: { accept: 'application/json', 'user-agent': 'OrbisCast/1.0' },
+                    signal: AbortSignal.timeout(4500),
+                });
+                if (!response.ok) continue;
+                const payload = await response.json() as { events?: unknown[] };
+                events = Array.isArray(payload.events) ? payload.events : [];
+                espnOddsCache.set(key, { events, expiresAt: Date.now() + 5 * 60 * 1000 });
+            } catch {
+                continue;
+            }
+        }
+        const odds = matchEspnEvent(events, title);
+        if (odds) return odds;
+    }
+    return null;
+}
+
 const COMMANDS_PER_PAGE = 20;
 
 type ChannelPageItem =
@@ -70,6 +165,9 @@ export class DiscordService {
     private readonly onboarding: StreamerOnboarding;
     private lastAnnouncedPlaybackKey: string | null = null;
     private readonly pendingPlaybackAnnouncements = new Set<string>();
+    private voiceStatusChannelId: string | null = null;
+    private announcementCleanupTimer: NodeJS.Timeout | null = null;
+    private programmeAnnouncementTimer: NodeJS.Timeout | null = null;
 
     constructor(
         private readonly db: Db,
@@ -151,6 +249,18 @@ export class DiscordService {
         this.streamerJoinUnsubscribe?.();
         this.streamerJoinUnsubscribe = null;
         this.onboarding.stop();
+        if (this.announcementCleanupTimer) clearInterval(this.announcementCleanupTimer);
+        if (this.programmeAnnouncementTimer) clearTimeout(this.programmeAnnouncementTimer);
+        this.announcementCleanupTimer = null;
+        this.programmeAnnouncementTimer = null;
+        if (this.voiceStatusChannelId && this.client?.isReady()) {
+            await this.client.rest.put(`/channels/${this.voiceStatusChannelId}/voice-status`, {
+                body: { status: '' },
+            }).catch(error => logger.debug(
+                `Could not clear voice status during Discord shutdown: ${error instanceof Error ? error.message : String(error)}`
+            ));
+        }
+        this.voiceStatusChannelId = null;
         try {
             this.client?.destroy();
         } catch (error) {
@@ -198,6 +308,7 @@ export class DiscordService {
                           name: guild.name,
                           iconUrl: guild.iconURL({ size: 64 }),
                           allowedRoleIds: settings?.allowedRoleIds ?? [],
+                          voiceRoutes: settings?.voiceRoutes ?? {},
                           roles: guild.roles.cache
                               .filter(role => role.id !== guild.id)
                               .map(role => ({ id: role.id, name: role.name, color: role.color }))
@@ -221,6 +332,54 @@ export class DiscordService {
             streamerGuildIds: getStreamerGuildIds(),
             streamerJoin: this.onboarding.getState(),
         };
+    }
+
+    /**
+     * Performs a non-disruptive destination permission check for the bot.
+     * This does not join the channel or interrupt an active stream.
+     */
+    async testVoiceChannel(guildId: string, channelId: string): Promise<{ ok: boolean; message: string }> {
+        const client = this.client;
+        if (!client?.isReady()) return { ok: false, message: 'Discord bot is offline.' };
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return { ok: false, message: 'Discord server is not available to the bot.' };
+        const channel = await guild.channels.fetch(channelId).catch(() => null);
+        if (!channel || !channel.isVoiceBased()) {
+            return { ok: false, message: 'Voice channel was not found. Refresh Discord status and try again.' };
+        }
+        const member = guild.members.me;
+        if (!member) return { ok: false, message: 'Discord bot membership could not be verified.' };
+        const permissions = channel.permissionsFor(member);
+        const missing: string[] = [];
+        if (!permissions?.has(PermissionFlagsBits.ViewChannel)) missing.push('View Channel');
+        if (!permissions?.has(PermissionFlagsBits.Connect)) missing.push('Connect');
+        if (!permissions?.has(PermissionFlagsBits.Speak)) missing.push('Speak');
+        if (missing.length) {
+            return { ok: false, message: `Bot is missing voice permissions: ${missing.join(', ')}.` };
+        }
+        const canSetStatus = permissions.has(PermissionFlagsBits.ManageChannels);
+        return {
+            ok: true,
+            message: canSetStatus
+                ? `Destination verified: ${channel.name}. Bot can view, connect, speak, and update voice status.`
+                : `Destination verified: ${channel.name}. Playback permissions are present; Manage Channels is missing, so voice-channel status may not update.`,
+        };
+    }
+
+    /**
+     * Resolves a configured voice destination for an IPTV programme category.
+     * Invalid or stale assignments are never used.
+     */
+    resolveVoiceChannel(guildId: string, categoryText: string): string | null {
+        const guild = this.getStatus().guilds.find(item => item.id === guildId);
+        if (!guild) return null;
+        const routes = getGuildSettings(this.db, guildId).voiceRoutes;
+        const category = classifyPlaybackCategory(categoryText, null);
+        const sportCategories = new Set(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports']);
+        const selected = routes[category] ??
+            (sportCategories.has(category) ? routes['Other Sports'] : undefined) ??
+            routes['Live Stream'];
+        return selected && guild.voiceChannels.some(channel => channel.id === selected) ? selected : null;
     }
 
     /**
@@ -269,6 +428,7 @@ export class DiscordService {
             this.error = null;
             logger.info(`Discord bot connected as ${this.botTag}`);
             this.emit();
+            this.startAnnouncementMaintenance();
 
             for (const guild of client.guilds.cache.values()) {
                 await this.registerCommands(guild.id).catch(error =>
@@ -746,7 +906,10 @@ export class DiscordService {
     }
 
     private readonly handlePlaybackAnnouncement = (state: PlaybackStateDto): void => {
+        void this.syncVoiceChannelStatus(state);
         if (state.mode !== 'iptv' && state.mode !== 'media') {
+            if (this.programmeAnnouncementTimer) clearTimeout(this.programmeAnnouncementTimer);
+            this.programmeAnnouncementTimer = null;
             this.lastAnnouncedPlaybackKey = null;
             return;
         }
@@ -757,6 +920,103 @@ export class DiscordService {
         this.pendingPlaybackAnnouncements.add(key);
         void this.announcePlaybackStart(state, key);
     };
+
+    /**
+     * Periodically removes only this bot's marked playback announcements after
+     * eight hours. Scanning recent history also recovers after restarts.
+     */
+    private startAnnouncementMaintenance(): void {
+        if (this.announcementCleanupTimer) clearInterval(this.announcementCleanupTimer);
+        void this.cleanupPlaybackAnnouncements();
+        this.announcementCleanupTimer = setInterval(() => {
+            void this.cleanupPlaybackAnnouncements();
+        }, 15 * 60 * 1000);
+        this.announcementCleanupTimer.unref();
+    }
+
+    private async cleanupPlaybackAnnouncements(): Promise<void> {
+        const client = this.client;
+        if (!client?.isReady() || !client.user) return;
+        const settings = this.settings.getStream();
+        if (!settings.announcePlaybackStarts || !settings.announcementChannelId.trim()) return;
+
+        const marker = '||orbiscast-playback-start||';
+        const cutoff = Date.now() - 8 * 60 * 60 * 1000;
+        const active = this.playback.getState();
+        for (const guild of client.guilds.cache.values()) {
+            const channel = await guild.channels.fetch(settings.announcementChannelId.trim()).catch(() => null);
+            if (!channel || !channel.isTextBased() || !channel.isSendable()) continue;
+            const messages = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+            if (!messages) continue;
+
+            let recentActiveAnnouncement = false;
+            for (const message of messages.values()) {
+                if (message.author.id !== client.user.id || !message.content.includes(marker)) continue;
+                if (message.createdTimestamp <= cutoff) {
+                    await message.delete().catch(error => logger.debug(
+                        `Could not delete expired OrbisCast announcement: ${error instanceof Error ? error.message : String(error)}`
+                    ));
+                } else if (active.guildId === guild.id && (active.mode === 'iptv' || active.mode === 'media')) {
+                    recentActiveAnnouncement = true;
+                }
+            }
+
+            if (!recentActiveAnnouncement && active.guildId === guild.id &&
+                (active.mode === 'iptv' || active.mode === 'media')) {
+                const refreshKey = `refresh:${active.guildId}:${active.startedAt ?? Date.now()}:${Math.floor(Date.now() / (8 * 60 * 60 * 1000))}`;
+                await this.announcePlaybackStart(active, refreshKey);
+            }
+        }
+    }
+
+    /**
+     * Sets the Discord voice-channel status for the actual playback destination.
+     * The channel name is never changed. A missing permission/API failure is
+     * logged and does not interrupt playback.
+     */
+    private async syncVoiceChannelStatus(state: PlaybackStateDto): Promise<void> {
+        const client = this.client;
+        if (!client?.isReady()) return;
+
+        const previous = this.voiceStatusChannelId;
+        const active = (state.mode === 'iptv' || state.mode === 'media')
+            ? state.voiceChannelId
+            : null;
+
+        if (previous && previous !== active) {
+            await client.rest.put(`/channels/${previous}/voice-status`, { body: { status: '' } }).catch(error => {
+                logger.debug(`Could not clear previous voice status: ${error instanceof Error ? error.message : String(error)}`);
+            });
+            this.voiceStatusChannelId = null;
+        }
+        if (!active) return;
+
+        let categoryText = state.subtitle;
+        let displayTitle = state.title;
+        if (state.mode === 'iptv' && state.iptvChannelId != null) {
+            const channelRow = getChannelById(this.db, state.iptvChannelId);
+            if (channelRow?.tvgId) {
+                const now = Math.floor(Date.now() / 1000);
+                const programme = queryProgrammes(this.db, {
+                    start: now,
+                    end: now,
+                    channelTvgIds: [channelRow.tvgId],
+                }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                if (programme) {
+                    categoryText = programme.category || categoryText;
+                    displayTitle = programme.title;
+                }
+            }
+        }
+        const category = classifyPlaybackCategory(categoryText, state.title);
+        const status = `${category}: ${displayTitle?.trim() || 'Live stream'}`.slice(0, 500);
+        try {
+            await client.rest.put(`/channels/${active}/voice-status`, { body: { status } });
+            this.voiceStatusChannelId = active;
+        } catch (error) {
+            logger.warn(`Unable to set Discord voice-channel status for ${active}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
 
     /**
      * Announces each newly started IPTV or on-demand stream in the configured
@@ -789,14 +1049,85 @@ export class DiscordService {
                 return;
             }
             const title = state.title?.trim() || (state.mode === 'iptv' ? 'IPTV channel' : 'on-demand media');
-            const message = state.mode === 'iptv'
+            const lines = [state.mode === 'iptv'
                 ? `@everyone 📺 **${title}** is now live.`
-                : `@everyone 🎬 **${title}** is now playing.`;
+                : `@everyone 🎬 **${title}** is now playing.`];
+
+            if (state.mode === 'iptv' && state.iptvChannelId != null) {
+                const channelRow = getChannelById(this.db, state.iptvChannelId);
+                if (channelRow?.tvgId) {
+                    const now = Math.floor(Date.now() / 1000);
+                    const programme = queryProgrammes(this.db, {
+                        start: now,
+                        end: now,
+                        channelTvgIds: [channelRow.tvgId],
+                    }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                    if (programme) {
+                        lines.push(`**Now playing:** ${programme.title}`);
+                        if (programme.category?.trim()) lines.push(`**Category:** ${programme.category.trim()}`);
+                        if (programme.startTimestamp > 0) {
+                            lines.push(`**Scheduled:** <t:${programme.startTimestamp}:F> (<t:${programme.startTimestamp}:R>)`);
+                        }
+                    }
+                }
+            }
+            if (state.voiceChannelName) lines.push(`**Discord destination:** ${state.voiceChannelName}`);
+            if (state.mode === 'iptv' && state.iptvChannelId != null) {
+                const channelRow = getChannelById(this.db, state.iptvChannelId);
+                let category = '';
+                let matchupTitle = title;
+                if (channelRow?.tvgId) {
+                    const now = Math.floor(Date.now() / 1000);
+                    const programme = queryProgrammes(this.db, {
+                        start: now,
+                        end: now,
+                        channelTvgIds: [channelRow.tvgId],
+                    }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                    if (programme) {
+                        category = programme.category ?? '';
+                        matchupTitle = programme.title || title;
+                    }
+                }
+                const sport = resolveEspnSport(category, channelRow?.name ?? '', matchupTitle);
+                if (sport) {
+                    const odds = await fetchEspnOdds(sport, matchupTitle);
+                    if (odds) {
+                        lines.push('', '**Sportsbook Lines (ESPN):**');
+                        if (odds.spread) lines.push(`**ATS:** ${odds.spread}`);
+                        if (odds.total) lines.push(`**Total:** ${odds.total}`);
+                        if (odds.moneyline) lines.push(`**ML:** ${odds.moneyline}`);
+                        lines.push(`**Odds source:** ${odds.source}`);
+                    }
+                }
+            }
+
             await channel.send({
-                content: message,
+                content: lines.join('\n'),
                 allowedMentions: { parse: ['everyone'] },
             });
             this.lastAnnouncedPlaybackKey = key;
+            if (state.mode === 'iptv' && state.iptvChannelId != null) {
+                const channelRow = getChannelById(this.db, state.iptvChannelId);
+                if (channelRow?.tvgId) {
+                    const now = Math.floor(Date.now() / 1000);
+                    const programme = queryProgrammes(this.db, {
+                        start: now,
+                        end: now,
+                        channelTvgIds: [channelRow.tvgId],
+                    }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                    if (programme && programme.stopTimestamp > now) {
+                        if (this.programmeAnnouncementTimer) clearTimeout(this.programmeAnnouncementTimer);
+                        const delay = Math.min((programme.stopTimestamp - now) * 1000, 2_147_000_000);
+                        this.programmeAnnouncementTimer = setTimeout(() => {
+                            const current = this.playback.getState();
+                            if (current.mode === 'iptv' && current.startedAt === state.startedAt) {
+                                void this.announcePlaybackStart(current, `${key}:programme:${programme.stopTimestamp}`);
+                            }
+                        }, delay);
+                        this.programmeAnnouncementTimer.unref();
+                    }
+                }
+            }
         } catch (error) {
             logger.warn(`Playback start announcement failed: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
@@ -807,6 +1138,25 @@ export class DiscordService {
     private emit(): void {
         this.events.emit('discord', this.getStatus());
     }
+}
+
+function classifyPlaybackCategory(group: string | null, title: string | null): string {
+    const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
+    const categories: Array<[RegExp, string]> = [
+        [/\\bncaaf\\b|\\bcollege football\\b/, 'NCAAF'],
+        [/\\bncaab\\b|\\bcollege basketball\\b/, 'NCAAB'],
+        [/\\bwnba\\b/, 'WNBA'],
+        [/\\batp\\b/, 'ATP'],
+        [/\\bwta\\b/, 'WTA'],
+        [/\\bnfl\\b|american football/, 'NFL'],
+        [/\\bnba\\b|basketball/, 'NBA'],
+        [/\\bnhl\\b|hockey/, 'NHL'],
+        [/\\bmlb\\b|baseball/, 'MLB'],
+        [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
+        [/\\btennis\\b/, 'Tennis'],
+        [/\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b|\\bmotorsport\\b/, 'Other Sports'],
+    ];
+    return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
 
 async function fetchDiscordIdentity(token: string, bot: boolean): Promise<{ id: string; tag: string }> {

@@ -98,6 +98,7 @@ export interface EmbyItem {
 /** A normalized Emby item with media streams. */
 export interface EmbyItemDetail extends EmbyItem {
     mediaSourceId: string | null;
+    mediaPath: string | null;
     partId: string | null;
     showItemId: string | null;
     seasonItemId: string | null;
@@ -479,6 +480,7 @@ export function normalizeEmbyDetail(raw: EmbyRawItem, libraryKey: string): EmbyI
         ...item,
         durationMs: item.durationMs ?? ticksToMs(mediaSource?.RunTimeTicks),
         mediaSourceId: mediaSource?.Id ?? null,
+        mediaPath: mediaSource?.Path ?? null,
         partId: null,
         showItemId: raw.SeriesId ?? (item.type === 'show' ? item.itemId : null),
         seasonItemId: raw.SeasonId ?? (item.type === 'season' ? item.itemId : null),

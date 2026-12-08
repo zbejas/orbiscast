@@ -46,10 +46,13 @@ export const KEYFRAME_OPTIONS = [
  * @param maxHeight - Output height cap for the selected quality
  * @returns An FFmpeg scale filter expression
  */
-export function buildScaleFilter(maxHeight: number): string {
+export function buildScaleFilter(maxHeight: number, bottomSafeAreaPx = 0): string {
     const height = Math.max(2, Math.round(maxHeight));
-    const width = Math.max(2, Math.round((height * 16) / 9));
-    return `scale=w='min(${width},iw)':h='min(${height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
+    const safeArea = Math.max(0, Math.min(height - 2, Math.round(bottomSafeAreaPx / 2) * 2));
+    const contentHeight = height - safeArea;
+    const width = Math.max(2, Math.round((contentHeight * 16) / 9));
+    const scale = `scale=w='min(${width},iw)':h='min(${contentHeight},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
+    return safeArea > 0 ? `${scale},pad=iw:ih+${safeArea}:0:0:black` : scale;
 }
 
 /**

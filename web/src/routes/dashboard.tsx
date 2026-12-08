@@ -39,13 +39,11 @@ import {
     useNow,
     usePausePlayback,
     usePlayback,
-    useCurrentMediaItem,
     useMediaHistory,
     useMediaQueue,
     useMediaSources,
     useResumePlayback,
     useSeekPlayback,
-    useSetSubtitle,
     useSkipPlayback,
     useSources,
     useStopPlayback,
@@ -65,11 +63,6 @@ import { playbackPositionMs } from '@/lib/playback';
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The request did not complete. Try again.';
-}
-
-function toSubtitleMode(value: string): 'auto' | 'off' | number {
-    if (value === 'auto' || value === 'off') return value;
-    return Number(value);
 }
 
 type PlaybackMutation = ReturnType<typeof useStopPlayback>;
@@ -128,11 +121,6 @@ function LivePlaybackCard() {
     const resume = useResumePlayback();
     const seek = useSeekPlayback();
     const skip = useSkipPlayback();
-    const setSubtitle = useSetSubtitle();
-    const currentItem = useCurrentMediaItem(
-        playback.data?.mode === 'media',
-        playback.data?.queueItemId ?? null
-    );
     const toast = useToast();
     const now = useNow(1_000);
 
@@ -172,9 +160,6 @@ function LivePlaybackCard() {
     const elapsed = playbackPositionMs(state, now);
     const duration = state.durationMs ?? queueItem?.durationMs ?? 0;
     const shownElapsed = duration > 0 ? Math.min(elapsed, duration) : elapsed;
-    const subtitleStreams =
-        currentItem.data?.streams.filter((stream) => stream.type === 'subtitle') ?? [];
-    const subtitleValue = queueItem ? String(queueItem.subtitleMode) : 'auto';
     const tone = state.mode === 'iptv' ? 'live' : state.mode === 'media' ? 'plex' : 'neutral';
     const displayViewers = state.mode === 'idle' ? null : state.viewers;
     const frameTone =
@@ -295,8 +280,8 @@ function LivePlaybackCard() {
                                         <Film size={15} aria-hidden="true" />
                                         Open media
                                     </Link>
-                                    <Link to="/channels" className={buttonStyles({ variant: 'secondary' })}>
-                                        Browse channels
+                                    <Link to="/iptv?tab=guide" className={buttonStyles({ variant: 'secondary' })}>
+                                        Open guide
                                     </Link>
                                 </div>
                             </>
@@ -372,45 +357,14 @@ function LivePlaybackCard() {
                                         label="Subtitles"
                                         htmlFor="dashboard-subtitles"
                                         className="mt-3 max-w-xs"
-                                        hint="Changes apply to the live stream."
+                                        hint="Temporarily unavailable while subtitle playback is being fixed."
                                     >
                                         <Select
                                             id="dashboard-subtitles"
-                                            value={subtitleValue}
-                                            disabled={setSubtitle.isPending}
-                                            onChange={(event) =>
-                                                setSubtitle.mutate(
-                                                    toSubtitleMode(event.target.value),
-                                                    {
-                                                        onSuccess: () =>
-                                                            toast({
-                                                                title: 'Subtitles changed',
-                                                                tone: 'success',
-                                                            }),
-                                                        onError: (error) =>
-                                                            toast({
-                                                                title: 'Subtitle change failed',
-                                                                description: errorMessage(error),
-                                                                tone: 'error',
-                                                            }),
-                                                    }
-                                                )
-                                            }
+                                            value="off"
+                                            disabled
                                         >
-                                            <option value="auto">Auto (match the file)</option>
-                                            <option value="off">Off</option>
-                                            {subtitleStreams.map((stream) => (
-                                                <option
-                                                    key={stream.id}
-                                                    value={stream.id}
-                                                    disabled={!stream.burnable}
-                                                >
-                                                    {stream.displayTitle ??
-                                                        stream.language ??
-                                                        `Track ${stream.id}`}
-                                                    {stream.burnable ? '' : ' (unavailable)'}
-                                                </option>
-                                            ))}
+                                            <option value="off">Off — temporarily unavailable</option>
                                         </Select>
                                     </Field>
                                 ) : null}
@@ -960,12 +914,16 @@ export default function DashboardPage() {
                 title="Dashboard"
                 meta="One streamer, one stream"
                 actions={
-                    <span className="hidden sm:inline-flex">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link to="/iptv?tab=guide" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
+                            <Radio size={14} aria-hidden="true" />
+                            Open Guide
+                        </Link>
                         <Link to="/media" className={buttonStyles({ variant: 'primary', size: 'sm' })}>
                             <Film size={14} aria-hidden="true" />
-                            Open media
+                            Open Media
                         </Link>
-                    </span>
+                    </div>
                 }
             />
             <div className="mx-auto w-full max-w-[1600px] space-y-5 p-3 sm:p-5 xl:p-6">

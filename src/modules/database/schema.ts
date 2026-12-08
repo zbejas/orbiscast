@@ -114,6 +114,7 @@ export const programmes = sqliteTable(
 export const discordGuildSettings = sqliteTable('discord_guild_settings', {
     guildId: text('guild_id').primaryKey(),
     allowedRoleIds: text('allowed_role_ids').notNull().default('[]'),
+    voiceRoutes: text('voice_routes').notNull().default('{}'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

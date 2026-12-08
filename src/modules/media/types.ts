@@ -50,6 +50,8 @@ export interface MediaIntroMarker {
 export interface MediaItemDetail extends MediaItem {
     /** Provider media source id for playback. */
     mediaSourceId: string | null;
+    /** Original server-side file path, usable only when mounted in this container. */
+    mediaPath?: string | null;
     /** Provider media part id used for stream selection, when the provider exposes one. */
     partId: string | null;
     /** Show that owns this episode, used for navigation and next-up. */
@@ -81,6 +83,8 @@ export interface PreparePlaybackInput {
 /** A stream URL and the cleanup for its server-side session. */
 export interface PreparedPlayback {
     url: string;
+    /** FFmpeg input options required for this source, such as an accurate resume seek. */
+    inputOptions?: string[];
     stop: () => Promise<void>;
 }
 

@@ -1,3 +1,5 @@
+import { existsSync, statSync, constants as fsConstants, accessSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import type { MediaSourceKind } from '../../../shared/types';
 import {
     JellyfinClient,
@@ -105,35 +107,59 @@ export class JellyfinProvider implements MediaProvider {
 
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const quality = MEDIA_QUALITY_PRESETS[input.quality];
+        const hasBurnedSubtitle = input.subtitleStreamIndex !== null && input.subtitleStreamIndex !== undefined;
+        const localPath = !hasBurnedSubtitle ? readableLocalMediaPath(input.item.mediaPath) : null;
+        if (localPath) {
+            const inputOptions = input.offsetSeconds > 0
+                ? ['-ss', input.offsetSeconds.toFixed(3)]
+                : [];
+            return { url: localPath, inputOptions, stop: async () => undefined };
+        }
         const proxyBase = await this.ensureProxy();
         const url = new URL(
-            `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`,
+            hasBurnedSubtitle
+                ? `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`
+                : `Videos/${encodeURIComponent(input.item.itemId)}/stream`,
             proxyBase.endsWith('/') ? proxyBase : `${proxyBase}/`
         );
         const params = url.searchParams;
         params.set('MediaSourceId', input.item.mediaSourceId ?? input.item.itemId);
         params.set('PlaySessionId', input.sessionId);
         params.set('DeviceId', this.options.clientIdentifier);
-        params.set('VideoCodec', 'h264');
-        params.set('AudioCodec', 'aac');
-        params.set('VideoBitrate', String(quality.bitrateKbps * 1000));
-        params.set('AudioBitrate', '192000');
-        params.set('MaxWidth', String(quality.width));
-        params.set('MaxHeight', String(quality.height));
-        params.set('TranscodingMaxAudioChannels', '2');
-        params.set('SegmentContainer', 'ts');
-        params.set('MinSegments', '1');
-        params.set('BreakOnNonKeyFrames', 'True');
-        if (input.subtitleStreamIndex !== null && input.subtitleStreamIndex !== undefined) {
+        if (hasBurnedSubtitle) {
+            // Subtitle burn-in needs video encoding; audio remains stream-copy
+            // where the source codec permits it.
+            params.set('VideoCodec', 'h264');
+            params.set('AudioCodec', 'copy');
+            params.set('AllowAudioStreamCopy', 'true');
+            params.set('VideoBitrate', String(quality.bitrateKbps * 1000));
+            params.set('MaxWidth', String(quality.width));
+            params.set('MaxHeight', String(quality.height));
+            params.set('TranscodingMaxAudioChannels', '2');
+            params.set('SegmentContainer', 'ts');
+            params.set('MinSegments', '1');
+            params.set('BreakOnNonKeyFrames', 'True');
             params.set('SubtitleStreamIndex', String(input.subtitleStreamIndex));
             params.set('SubtitleMethod', 'Encode');
+        } else {
+            // Serve the original media source without a server-side transcode.
+            params.set('Static', 'true');
         }
+        const inputOptions: string[] = [];
         if (input.offsetSeconds > 0) {
-            params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            if (hasBurnedSubtitle) {
+                // HLS transcoding honors StartTimeTicks server-side.
+                params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            } else {
+                // Static=true serves the original file; it ignores StartTimeTicks.
+                // Let FFmpeg seek the static source using the saved media timestamp.
+                inputOptions.push('-ss', input.offsetSeconds.toFixed(3));
+            }
         }
 
         return {
             url: url.toString(),
+            inputOptions,
             stop: async () => {
                 const base = this.options.baseUrl.endsWith('/')
                     ? this.options.baseUrl
@@ -191,5 +217,16 @@ export class JellyfinProvider implements MediaProvider {
             summary: item.summary,
             genres: item.genres ?? [],
         };
+    }
+}
+
+/** Use local Direct Play only when the media server's path is mounted and readable here. */
+function readableLocalMediaPath(value: string | null | undefined): string | null {
+    if (!value || !isAbsolute(value) || !existsSync(value)) return null;
+    try {
+        accessSync(value, fsConstants.R_OK);
+        return statSync(value).isFile() ? value : null;
+    } catch {
+        return null;
     }
 }

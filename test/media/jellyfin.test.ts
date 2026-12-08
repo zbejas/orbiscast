@@ -199,9 +199,55 @@ describe('Jellyfin provider', () => {
         expect(prepared.url).not.toContain(TOKEN);
         expect(url.pathname).toContain('/Videos/movie-1/master.m3u8');
         expect(url.searchParams.get('StartTimeTicks')).toBe('600000000');
+        expect(url.searchParams.get('AudioCodec')).toBe('copy');
+        expect(url.searchParams.get('AllowAudioStreamCopy')).toBe('true');
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+
+        const resumedDirect = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 1800,
+            sessionId: randomUUID(),
+        });
+        const resumedUrl = new URL(resumedDirect.url);
+        expect(resumedUrl.searchParams.get('Static')).toBe('true');
+        expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
+        expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
+
+        const localDirect = await provider.preparePlayback({
+            item: { ...detail(), mediaPath: process.execPath },
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 321,
+            sessionId: randomUUID(),
+        });
+        expect(localDirect.url).toBe(process.execPath);
+        expect(localDirect.inputOptions).toEqual(['-ss', '321.000']);
+
+        const subtitleKeepsServerEncode = await provider.preparePlayback({
+            item: { ...detail(), mediaPath: process.execPath },
+            quality: '1080p-8',
+            subtitleStreamIndex: 2,
+            offsetSeconds: 0,
+            sessionId: randomUUID(),
+        });
+        expect(new URL(subtitleKeepsServerEncode.url).pathname).toContain('/master.m3u8');
+        const direct = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 0,
+            sessionId: randomUUID(),
+        });
+        expect(direct.inputOptions).toEqual([]);
+        const directUrl = new URL(direct.url);
+        expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
+        expect(directUrl.searchParams.get('Static')).toBe('true');
+        expect(directUrl.searchParams.has('VideoCodec')).toBe(false);
+        expect(directUrl.searchParams.has('AudioCodec')).toBe(false);
 
         const fetchMock = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response('', { status: 204 }));
         vi.stubGlobal('fetch', fetchMock);
