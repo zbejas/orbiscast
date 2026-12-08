@@ -89,6 +89,8 @@ interface SettingsForm {
     announcementChannelId: string;
     ffmpegProfile: SettingsDto['stream']['ffmpegProfile'];
     ffmpegCustomArgs: string;
+    ffmpegMediaProfile: SettingsDto['stream']['ffmpegMediaProfile'];
+    ffmpegMediaCustomArgs: string;
     playback: SettingsDto['playback'];
     authEnabled: boolean;
 }
@@ -119,6 +121,8 @@ function toForm(settings: SettingsDto): SettingsForm {
         announcementChannelId: settings.stream.announcementChannelId,
         ffmpegProfile: settings.stream.ffmpegProfile,
         ffmpegCustomArgs: settings.stream.ffmpegCustomArgs,
+        ffmpegMediaProfile: settings.stream.ffmpegMediaProfile,
+        ffmpegMediaCustomArgs: settings.stream.ffmpegMediaCustomArgs,
         playback: settings.playback,
         authEnabled: settings.auth.enabled,
     };
@@ -147,6 +151,8 @@ function toDto(
             announcementChannelId: form.announcementChannelId.trim(),
             ffmpegProfile: form.ffmpegProfile,
             ffmpegCustomArgs: form.ffmpegCustomArgs.trim(),
+            ffmpegMediaProfile: form.ffmpegMediaProfile,
+            ffmpegMediaCustomArgs: form.ffmpegMediaCustomArgs.trim(),
         },
         playback: form.playback,
         auth: {
@@ -690,12 +696,37 @@ export default function SettingsPage() {
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
                                         <option value="custom">Custom</option>
+                                        <option value="segmentarr">Segmentarr-style</option>
                                     </Select>
                                 </Field>
                                 {form.ffmpegProfile === 'custom' ? (
                                     <Field label="Custom FFmpeg arguments" htmlFor="ffmpeg-custom-args" hint="Enter approved flag/value pairs separated by spaces. Example: -threads 4 -preset veryfast -crf 22. Unsupported or unsafe options are rejected.">
                                         <Textarea id="ffmpeg-custom-args" rows={4} value={form.ffmpegCustomArgs} onChange={(event) => updateField('ffmpegCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
                                     </Field>
+                                ) : null}
+                                <div className="border-t border-border/50 pt-4">
+                                    <h3 className="text-sm font-semibold text-text">On-demand media FFmpeg</h3>
+                                    <p className="mt-1 text-xs text-text-muted">Separate settings for movies, episodes, and other on-demand playback. Default preserves existing behavior.</p>
+                                </div>
+                                <Field label="On-demand playback profile" htmlFor="ffmpeg-media-profile">
+                                    <Select id="ffmpeg-media-profile" value={form.ffmpegMediaProfile} onChange={(event) => updateField('ffmpegMediaProfile', event.target.value as SettingsForm['ffmpegMediaProfile'])}>
+                                        <option value="default">Default</option>
+                                        <option value="smooth">Smooth Playback</option>
+                                        <option value="low-latency">Low Latency</option>
+                                        <option value="quality">Quality</option>
+                                        <option value="custom">Custom</option>
+                                        <option value="segmentarr">Segmentarr-style</option>
+                                    </Select>
+                                </Field>
+                                {form.ffmpegMediaProfile === 'custom' ? (
+                                    <Field label="On-demand custom FFmpeg arguments" htmlFor="ffmpeg-media-custom-args" hint="Approved flag/value pairs only.">
+                                        <Textarea id="ffmpeg-media-custom-args" rows={3} value={form.ffmpegMediaCustomArgs} onChange={(event) => updateField('ffmpegMediaCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
+                                    </Field>
+                                ) : null}
+                                {form.ffmpegProfile === 'segmentarr' || form.ffmpegMediaProfile === 'segmentarr' ? (
+                                    <Notice tone="info" title="Segmentarr-style resilience">
+                                        Adds corrupt-packet discard, timestamp generation, larger input probing, network timeouts, reconnect options, and output packet flushing. Existing stall-watchdog recovery remains active. Discord's NUT stream is retained; HLS segment stitching and MPEG-TS timeline repair are not enabled in this Discord pipeline.
+                                    </Notice>
                                 ) : null}
                                 <Notice tone="info" title="Safe configuration">
                                     Custom options are restricted to a validated allowlist. OrbisCast does not execute a shell command, and compatible streams continue to use the existing remux/transcode behavior.
