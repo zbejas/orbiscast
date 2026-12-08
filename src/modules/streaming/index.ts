@@ -11,7 +11,7 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, buildScaleFilter, KEYFRAME_OPTIONS, LOW_LATENCY_INPUT_OPTIONS, parseCustomFfmpegArgs, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, buildScaleFilter, KEYFRAME_OPTIONS, profileEncoderPreset, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -26,9 +26,7 @@ export interface StreamSettings {
     bitrateVideoMax: number;
     defaultStreamTimeout: number;
     ffmpegProfile: FfmpegProfile;
-    ffmpegCustomArgs: string;
     ffmpegMediaProfile: FfmpegProfile;
-    ffmpegMediaCustomArgs: string;
 }
 
 export interface StreamResult {
@@ -54,9 +52,7 @@ let settings: StreamSettings = {
     bitrateVideoMax: 7500,
     defaultStreamTimeout: 10,
     ffmpegProfile: 'default',
-    ffmpegCustomArgs: '',
     ffmpegMediaProfile: 'default',
-    ffmpegMediaCustomArgs: '',
 };
 setVideoPacerFloor(settings.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 
@@ -583,15 +579,11 @@ export async function startStreaming(
 
         logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
 
-        const encoder = Encoders.software({
-            x264: { preset: 'veryfast' },
-            x265: { preset: 'veryfast' },
-        });
         const profile = settings.ffmpegProfile;
-        const customArgs = profile === 'custom' ? parseCustomFfmpegArgs(settings.ffmpegCustomArgs) : [];
+        const preset = profileEncoderPreset(profile);
+        const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
         const inputOptions = [
-            ...(profile === 'default' && settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
-            ...profileInputOptions(profile),
+            ...profileInputOptions(profile, 'iptv'),
             ...(options.inputOptions ?? []),
         ];
 
@@ -607,7 +599,7 @@ export async function startStreaming(
                 encoder,
                 customInputOptions: inputOptions,
                 customHeaders: options.headers ?? {},
-                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile), ...customArgs],
+                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile)],
             },
             signal
         );
@@ -689,10 +681,9 @@ export async function startMediaStreaming(
     logger.info('Stopping any possible existing stream');
     await stopStreaming();
 
-    const encoder = Encoders.software({
-        x264: { preset: 'veryfast' },
-        x265: { preset: 'veryfast' },
-    });
+    const mediaProfile = settings.ffmpegMediaProfile;
+    const preset = profileEncoderPreset(mediaProfile);
+    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -710,9 +701,8 @@ export async function startMediaStreaming(
             // B-frames, and reading with `-re` leaves the demuxer without the
             // read-ahead that absorbs provider jitter. Both show up as a
             // frozen picture while audio keeps playing.
-            inputOptions: [...profileInputOptions(settings.ffmpegMediaProfile), ...(options.inputOptions ?? [])],
-            ffmpegProfile: settings.ffmpegMediaProfile,
-            ffmpegCustomArgs: settings.ffmpegMediaCustomArgs,
+            inputOptions: [...profileInputOptions(mediaProfile, 'media'), ...(options.inputOptions ?? [])],
+            ffmpegProfile: mediaProfile,
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight
