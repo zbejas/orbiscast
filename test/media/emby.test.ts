@@ -197,6 +197,9 @@ describe('Emby provider', () => {
         expect(prepared.url).not.toContain(TOKEN);
         expect(url.pathname).toContain('/Videos/movie-1/master.m3u8');
         expect(url.searchParams.get('StartTimeTicks')).toBe('600000000');
+        expect(url.searchParams.get('VideoBitRate')).toBe('8000000');
+        expect(url.searchParams.get('AudioBitRate')).toBe('192000');
+        expect(url.searchParams.get('MaxAudioChannels')).toBe('2');
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
@@ -206,7 +209,7 @@ describe('Emby provider', () => {
         await prepared.stop();
         const stopUrl = String(fetchMock.mock.calls[0]?.[0]);
         expect(stopUrl).toContain('/Videos/ActiveEncodings');
-        expect(stopUrl).toContain('playSessionId=');
+        expect(stopUrl).toContain('DeviceId=device-1');
         expect(stopUrl).not.toContain(TOKEN);
         await provider.shutdown();
     });
