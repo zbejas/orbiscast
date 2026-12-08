@@ -863,6 +863,32 @@ export function useSetGuildRoles() {
     });
 }
 
+export function useSetGuildVoiceRoutes() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ guildId, routes }: { guildId: string; routes: Record<string, string> }) =>
+            USE_MOCK ? mockApi.setGuildVoiceRoutes(guildId, routes) : api.discord.setVoiceRoutes(guildId, routes),
+        onMutate: async ({ guildId, routes }) => {
+            await client.cancelQueries({ queryKey: qk.discord });
+            const previous = client.getQueryData<DiscordStatusDto>(qk.discord);
+            client.setQueryData<DiscordStatusDto>(qk.discord, current => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    guilds: current.guilds.map(guild => guild.id === guildId ? { ...guild, voiceRoutes: routes } : guild),
+                };
+            });
+            return { previous };
+        },
+        onError: (_error, _variables, context) => {
+            if (context?.previous) client.setQueryData(qk.discord, context.previous);
+        },
+        onSettled: () => {
+            client.invalidateQueries({ queryKey: qk.discord });
+        },
+    });
+}
+
 export function useLogin() {
     const client = useQueryClient();
     return useMutation({
