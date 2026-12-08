@@ -1320,6 +1320,7 @@ function VoicePromptDialog({
 export default function MediaPage() {
     const [libraryKey, setLibraryKey] = useState('');
     const [search, setSearch] = useState('');
+    const [genreFilter, setGenreFilter] = useState('');
     const deferredSearch = useDeferredValue(search);
     const [view, setView] = useState<View>(() => {
         const params = new URLSearchParams(window.location.search);
@@ -1393,8 +1394,10 @@ export default function MediaPage() {
     const playableLibraries = libraryList.filter(isPlayableLibrary);
     const enabledLibraries = playableLibraries.filter((library) => library.enabled);
     const itemList = items.data ?? [];
-    const visibleItems = itemList.slice(0, itemLimit);
-    const remainingItems = Math.max(0, itemList.length - visibleItems.length);
+    const genreOptions = [...new Set(itemList.flatMap((item) => item.genres ?? []))].sort((a, b) => a.localeCompare(b));
+    const filteredItemList = genreFilter ? itemList.filter((item) => (item.genres ?? []).includes(genreFilter)) : itemList;
+    const visibleItems = filteredItemList.slice(0, itemLimit);
+    const remainingItems = Math.max(0, filteredItemList.length - visibleItems.length);
     const childItems = children.data ?? [];
 
     const enqueue = useEnqueue();
@@ -1419,6 +1422,7 @@ export default function MediaPage() {
     useEffect(() => {
         setLibraryKey('');
         setSearch('');
+        setGenreFilter('');
         if (skipViewReset.current) {
             skipViewReset.current = false;
             return;
@@ -1428,7 +1432,7 @@ export default function MediaPage() {
 
     useEffect(() => {
         setItemLimit(INITIAL_MEDIA_ITEMS);
-    }, [selectedSourceId, libraryKey, deferredSearch]);
+    }, [selectedSourceId, libraryKey, deferredSearch, genreFilter]);
 
     const activeLibrary = libraries.data?.find((library) => library.key === libraryKey);
     const queuedCount = queue.data?.filter((item) => item.status === 'queued').length ?? 0;
@@ -1924,6 +1928,7 @@ export default function MediaPage() {
                                         onChange={(key) => {
                                             setLibraryKey(key);
                                             setSearch('');
+                                            setGenreFilter('');
                                             setView({ kind: 'library' });
                                         }}
                                     >
@@ -1946,9 +1951,18 @@ export default function MediaPage() {
                                                     className="pl-8"
                                                 />
                                             </div>
+                                            {genreOptions.length > 0 ? (
+                                                <div className="w-full sm:max-w-[190px]">
+                                                    <label htmlFor="media-genre" className="sr-only">Filter by genre</label>
+                                                    <Select id="media-genre" value={genreFilter} onChange={(event) => setGenreFilter(event.target.value)}>
+                                                        <option value="">All genres</option>
+                                                        {genreOptions.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+                                                    </Select>
+                                                </div>
+                                            ) : null}
                                             <p className="text-xs text-text-muted">
                                                 {items.data
-                                                    ? `${formatCount(visibleItems.length)} of ${formatCount(itemList.length)} item${itemList.length === 1 ? '' : 's'}`
+                                                    ? `${formatCount(visibleItems.length)} of ${formatCount(filteredItemList.length)} item${filteredItemList.length === 1 ? '' : 's'}`
                                                     : 'Loading library'}
                                             </p>
                                         </div>
@@ -1971,22 +1985,24 @@ export default function MediaPage() {
                                                     error={items.error}
                                                     onRetry={() => void items.refetch()}
                                                 />
-                                            ) : itemList.length === 0 ? (
+                                            ) : filteredItemList.length === 0 ? (
                                                 <EmptyState
                                                     compact
                                                     icon={Film}
-                                                    title={search.trim() ? 'No matching titles' : 'This library is empty'}
+                                                    title={genreFilter ? `No ${genreFilter} titles` : search.trim() ? 'No matching titles' : 'This library is empty'}
                                                     description={
-                                                        search.trim()
-                                                            ? 'Try a shorter search, or switch libraries.'
-                                                            : 'The media source returned no playable items for this library.'
+                                                        genreFilter
+                                                            ? 'Choose another genre or clear the genre filter.'
+                                                            : search.trim()
+                                                              ? 'Try a shorter search, or switch libraries.'
+                                                              : 'The media source returned no playable items for this library.'
                                                     }
                                                     action={
-                                                        search.trim() ? (
+                                                        search.trim() || genreFilter ? (
                                                             <Button
                                                                 size="sm"
                                                                 variant="secondary"
-                                                                onClick={() => setSearch('')}
+                                                                onClick={() => { setSearch(''); setGenreFilter(''); }}
                                                             >
                                                                 Clear search
                                                             </Button>
@@ -2032,11 +2048,11 @@ export default function MediaPage() {
                                                             <Button
                                                                 variant="ghost"
                                                                 icon={<ChevronsDown size={14} aria-hidden="true" />}
-                                                                onClick={() => setItemLimit(itemList.length)}
+                                                                onClick={() => setItemLimit(filteredItemList.length)}
                                                             >
                                                                 Show all
                                                                 <span className="rounded-full bg-white/[0.09] px-2 py-0.5 font-mono text-[11px] tabular-nums">
-                                                                    {formatCount(itemList.length)}
+                                                                    {formatCount(filteredItemList.length)}
                                                                 </span>
                                                             </Button>
                                                         </div>
