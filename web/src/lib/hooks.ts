@@ -428,7 +428,7 @@ export function useUpdateSettings() {
 export function useStartIptvPlayback() {
     const client = useQueryClient();
     return useMutation({
-        mutationFn: (input: { channelId: number; guildId: string; voiceChannelId: string }) =>
+        mutationFn: (input: { channelId: number; guildId: string; voiceChannelId?: string }) =>
             api.playback.startIptv(input),
         onSuccess: () => {
             void client.invalidateQueries({ queryKey: qk.playback });
