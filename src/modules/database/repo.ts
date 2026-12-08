@@ -83,6 +83,7 @@ export interface ProgrammeQuery {
 export interface GuildSettingsRecord {
     guildId: string;
     allowedRoleIds: string[];
+    voiceRoutes: Record<string, string>;
     enabled: boolean;
 }
 
@@ -800,11 +801,12 @@ export function pruneProgrammes(db: Db, beforeTimestamp: number): number {
 export function getGuildSettings(db: Db, guildId: string): GuildSettingsRecord {
     const row = db.select().from(discordGuildSettings).where(eq(discordGuildSettings.guildId, guildId)).get();
     if (!row) {
-        return { guildId, allowedRoleIds: [], enabled: true };
+        return { guildId, allowedRoleIds: [], voiceRoutes: {}, enabled: true };
     }
     return {
         guildId: row.guildId,
         allowedRoleIds: parseRoleIds(row.allowedRoleIds),
+        voiceRoutes: parseVoiceRoutes(row.voiceRoutes),
         enabled: row.enabled,
     };
 }
@@ -823,6 +825,7 @@ export function listGuildSettings(db: Db): GuildSettingsRecord[] {
         .map(row => ({
             guildId: row.guildId,
             allowedRoleIds: parseRoleIds(row.allowedRoleIds),
+            voiceRoutes: parseVoiceRoutes(row.voiceRoutes),
             enabled: row.enabled,
         }));
 }
@@ -840,13 +843,16 @@ export function upsertGuildSettings(
     db: Db,
     guildId: string,
     allowedRoleIds: string[],
-    enabled = true
+    enabled = true,
+    voiceRoutes?: Record<string, string>
 ): GuildSettingsRecord {
     const now = Date.now();
+    const routes = voiceRoutes ?? getGuildSettings(db, guildId).voiceRoutes;
     db.insert(discordGuildSettings)
         .values({
             guildId,
             allowedRoleIds: JSON.stringify(allowedRoleIds),
+            voiceRoutes: JSON.stringify(routes),
             enabled,
             createdAt: now,
             updatedAt: now,
@@ -855,13 +861,14 @@ export function upsertGuildSettings(
             target: discordGuildSettings.guildId,
             set: {
                 allowedRoleIds: JSON.stringify(allowedRoleIds),
+                voiceRoutes: JSON.stringify(routes),
                 enabled,
                 updatedAt: now,
             },
         })
         .run();
 
-    return { guildId, allowedRoleIds, enabled };
+    return { guildId, allowedRoleIds, voiceRoutes: routes, enabled };
 }
 
 /**
@@ -1474,6 +1481,20 @@ function normalizeLibraryType(value: string): MediaLibraryType {
         return value;
     }
     return 'unknown';
+}
+
+function parseVoiceRoutes(value: string): Record<string, string> {
+    try {
+        const parsed: unknown = JSON.parse(value);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        return Object.fromEntries(
+            Object.entries(parsed).filter((entry): entry is [string, string] =>
+                typeof entry[0] === 'string' && typeof entry[1] === 'string'
+            )
+        );
+    } catch {
+        return {};
+    }
 }
 
 function parseRoleIds(value: string): string[] {
