@@ -49,6 +49,24 @@ function programmeAfter(
     return programmes.find((programme) => programme.start >= current.stop);
 }
 
+function guideTime(value: number): string {
+    return new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    }).format(new Date(value));
+}
+
+function guideTimeRange(start: number, stop: number): string {
+    return `${guideTime(start)} - ${guideTime(stop)}`;
+}
+
+function hourLabel(hour: number): string {
+    const suffix = hour < 12 ? 'AM' : 'PM';
+    const displayHour = hour % 12 || 12;
+    return `${displayHour} ${suffix}`;
+}
+
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The guide did not load. Try again.';
 }
@@ -249,7 +267,7 @@ export function GuidePanel() {
                                                             {current.title}
                                                         </span>
                                                         <span className="block text-[11px] text-text-muted">
-                                                            {formatTimeRange(current.start, current.stop)}
+                                                            {guideTimeRange(current.start, current.stop)}
                                                         </span>
                                                     </span>
                                                     <ChevronRight
@@ -272,7 +290,7 @@ export function GuidePanel() {
                                                         {next.title}
                                                     </span>
                                                     <span className="shrink-0 font-mono text-[11px] text-text-faint">
-                                                        {formatTime(next.start)}
+                                                        {guideTime(next.start)}
                                                     </span>
                                                 </div>
                                             ) : null}
@@ -298,7 +316,7 @@ export function GuidePanel() {
 
                             <div ref={epgScrollRef} className="oc-epg-scroll">
                                 <div className="oc-epg-scroller relative">
-                                    <div className="oc-epg-head grid grid-cols-[10rem_minmax(0,1fr)]">
+                                    <div className="oc-epg-head grid grid-cols-[13rem_minmax(0,1fr)]">
                                         <div className="oc-epg-channel flex h-10 items-center px-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-text-muted">
                                             Channel
                                         </div>
@@ -309,7 +327,7 @@ export function GuidePanel() {
                                                         key={hour}
                                                         className="border-l border-border/60 pl-1.5 pt-2 font-mono text-[11px] tabular-nums text-text-faint first:border-l-0"
                                                     >
-                                                        {String(hour).padStart(2, '0')}:00
+                                                        {hourLabel(hour)}
                                                     </div>
                                                 ))}
                                             </div>
@@ -323,7 +341,7 @@ export function GuidePanel() {
                                                 key={channel.id}
                                                 className="grid grid-cols-[10rem_minmax(0,1fr)] border-t border-border"
                                             >
-                                                <div className="oc-epg-channel flex h-14 items-center gap-2.5 px-3">
+                                                <div className="oc-epg-channel flex h-16 items-center gap-2.5 px-3">
                                                     <ChannelMark name={channel.name} size="sm" />
                                                     <div className="min-w-0">
                                                         <p className="truncate text-xs font-medium text-text">
@@ -334,7 +352,7 @@ export function GuidePanel() {
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="relative h-14">
+                                                <div className="relative h-16">
                                                     <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(24,minmax(0,1fr))]">
                                                         {HOURS.map((hour) => (
                                                             <div
@@ -360,7 +378,7 @@ export function GuidePanel() {
                                                             <button
                                                                 key={programme.id}
                                                                 type="button"
-                                                                title={`${programme.title}, ${formatTimeRange(programme.start, programme.stop)}`}
+                                                                title={`${programme.title}, ${guideTimeRange(programme.start, programme.stop)}`}
                                                                 onClick={() =>
                                                                     setSelected({
                                                                         programme,
@@ -396,7 +414,7 @@ export function GuidePanel() {
 
                                     {isToday ? (
                                         <div
-                                            className="pointer-events-none absolute bottom-0 left-40 right-0 top-10 z-[5]"
+                                            className="pointer-events-none absolute bottom-0 left-[13rem] right-0 top-10 z-[5]"
                                             aria-hidden="true"
                                         >
                                             <div
@@ -422,7 +440,7 @@ export function GuidePanel() {
                 title={selected?.programme.title ?? 'Programme'}
                 description={
                     selected
-                        ? `${selected.channelName} · ${formatTimeRange(selected.programme.start, selected.programme.stop)}`
+                        ? `${selected.channelName} · ${guideTimeRange(selected.programme.start, selected.programme.stop)}`
                         : undefined
                 }
                 footer={
