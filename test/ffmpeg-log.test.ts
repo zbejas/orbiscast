@@ -6,6 +6,9 @@ import {
     KEYFRAME_INTERVAL_SECONDS,
     KEYFRAME_OPTIONS,
     LOW_LATENCY_INPUT_OPTIONS,
+    parseCustomFfmpegArgs,
+    profileInputOptions,
+    profileOutputOptions,
 } from '../src/modules/streaming/ffmpeg';
 
 describe('isUsefulFfmpegLine', () => {
@@ -71,5 +74,40 @@ describe('KEYFRAME_OPTIONS', () => {
             '-force_key_frames',
             'expr:gte(t,n_forced*2)',
         ]);
+    });
+});
+
+describe('Segmentarr-style FFmpeg profile', () => {
+    it('adds resilient input probing, timestamp generation, corruption handling, and reconnect timeouts', () => {
+        const options = profileInputOptions('segmentarr');
+        expect(options).toContain('+discardcorrupt+genpts');
+        expect(options).toContain('10000000');
+        expect(options).toContain('15000000');
+        expect(options).toContain('-reconnect');
+    });
+
+    it('uses packet flushing and a larger muxing queue without changing Discord output format', () => {
+        expect(profileOutputOptions('segmentarr')).toEqual([
+            '-flush_packets', '1',
+            '-max_delay', '100000',
+            '-max_muxing_queue_size', '4096',
+        ]);
+    });
+
+    it('parses the documented custom FFmpeg arguments as whitespace-separated pairs', () => {
+        expect(parseCustomFfmpegArgs(
+            '-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1 -max_delay 100000 -max_interleave_delta 0 -max_muxing_queue_size 4096 -threads 0'
+        )).toEqual([
+            '-fflags', '+discardcorrupt+genpts+nobuffer',
+            '-flush_packets', '1',
+            '-max_delay', '100000',
+            '-max_interleave_delta', '0',
+            '-max_muxing_queue_size', '4096',
+            '-threads', '0',
+        ]);
+    });
+
+    it('rejects unapproved custom options', () => {
+        expect(() => parseCustomFfmpegArgs('-i file.mp4')).toThrow(/unsupported option/);
     });
 });
