@@ -248,7 +248,7 @@ export class MediaService implements MediaPlaybackProvider {
             tokenEncrypted: secret.encrypted,
             tokenLast4: secret.last4,
             clientIdentifier: randomUUID(),
-            channelName: input.channelName.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            channelName: input.channelName.trim() || (input.kind === 'emby' ? 'Emby' : input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
             idleMinutes: input.idleMinutes,
             emptyGraceSeconds: input.emptyGraceSeconds,
             defaultQuality: input.defaultQuality,
