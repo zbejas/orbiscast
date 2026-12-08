@@ -25,7 +25,6 @@ const ffmpegProfileSchema = z.preprocess(
 const streamSchema = z.object({
     bitrateVideo: z.number().int().min(500).max(50_000).default(5000),
     bitrateVideoMax: z.number().int().min(500).max(50_000).default(7500),
-    minimizeLatency: z.boolean().default(true),
     disableTranscode: z.boolean().default(false),
     defaultStreamTimeout: z.number().int().min(1).max(720).default(10),
     announcePlaybackStarts: z.boolean().default(true),
