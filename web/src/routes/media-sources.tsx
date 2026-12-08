@@ -409,7 +409,7 @@ function SourceForm({
                         htmlFor="source-url"
                         hint={
                             form.kind === 'jellyfin' || form.kind === 'emby'
-                                ? (form.kind === 'emby' ? 'For example https://emby.example.com. OrbisCast applies Emby's /emby API path automatically; reverse-proxy subpaths are supported.' : 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.')
+                                ? (form.kind === 'emby' ? 'For example https://emby.example.com. OrbisCast automatically applies the Emby /emby API path; reverse-proxy subpaths are supported.' : 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.')
                                 : 'Include the scheme and port, for example https://plex.example.com:32400.'
                         }
                         error={errors.serverUrl}
