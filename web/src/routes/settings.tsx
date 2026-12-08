@@ -626,14 +626,6 @@ export default function SettingsPage() {
                                 </Field>
                                 <div className="space-y-2 rounded-[20px] bg-bg/30 p-3 sm:col-span-2 sm:mt-1 lg:col-span-1 lg:mt-0">
                                     <Switch
-                                        checked={form.minimizeLatency}
-                                        onChange={(event) =>
-                                            updateField('minimizeLatency', event.target.checked)
-                                        }
-                                        label="Minimize latency"
-                                        description="Favor a shorter buffer over a steadier stream."
-                                    />
-                                    <Switch
                                         checked={form.disableTranscode}
                                         onChange={(event) =>
                                             updateField('disableTranscode', event.target.checked)
