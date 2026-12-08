@@ -425,7 +425,6 @@ export class EmbyClient {
 
     private headers(): Record<string, string> {
         return {
-            Authorization: `MediaBrowser Token="${this.token}"`,
             'X-Emby-Token': this.token,
             Accept: 'application/json',
         };
