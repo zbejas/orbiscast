@@ -527,7 +527,7 @@ describe('API', () => {
         expect(response.body.ok).toBe(false);
     });
 
-    it('rejects Guide playback when its Discord voice destination is no longer available', async () => {
+    it('rejects Guide playback when its Discord server is unavailable', async () => {
         const source = await request(app)
             .post('/api/sources')
             .send({ name: 'Guide source', playlistUrl: 'http://example.com/guide.m3u' })
@@ -554,7 +554,7 @@ describe('API', () => {
             .send({ channelId, guildId: 'stale-guild', voiceChannelId: 'stale-voice-channel' })
             .expect(404);
 
-        expect(response.body.error.code).toBe('voice_channel_unavailable');
+        expect(response.body.error.code).toBe('guild_unavailable');
         expect(response.body.error.message).toContain('no longer available');
     });
 
