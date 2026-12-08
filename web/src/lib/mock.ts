@@ -293,6 +293,13 @@ export const mockApi = {
         guild.voiceRoutes = routes;
         return guild;
     },
+    testVoiceChannel: async (guildId: string, channelId: string) => {
+        const guild = discordStatus.guilds.find(item => item.id === guildId);
+        if (!guild || !guild.voiceChannels.some(channel => channel.id === channelId)) {
+            throw new ApiError(404, 'not_found', 'Voice channel not found');
+        }
+        return { ok: true, message: 'Mock voice destination verified.' };
+    },
     setGuildRoles: async (guildId: string, roleIds: string[]) => {
         const guild = discordStatus.guilds.find(item => item.id === guildId);
         if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');
