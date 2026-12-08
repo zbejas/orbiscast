@@ -715,7 +715,7 @@ export function createApp(services: AppServices) {
         const input = z.object({
             routes: z.record(z.string(), z.string().min(1).max(64)).default({}),
         }).strict().parse(req.body);
-        const supported = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports', 'Live Stream']);
+        const supported = new Set(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports', 'Live Stream']);
         const voiceIds = new Set(guild.voiceChannels.map(channel => channel.id));
         for (const [category, channelId] of Object.entries(input.routes)) {
             if (!supported.has(category)) {
