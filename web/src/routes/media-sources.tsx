@@ -409,7 +409,7 @@ function SourceForm({
                         htmlFor="source-url"
                         hint={
                             form.kind === 'jellyfin' || form.kind === 'emby'
-                                ? (form.kind === 'emby' ? 'For example https://emby.example.com. A reverse-proxy subpath is allowed.' : 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.')
+                                ? (form.kind === 'emby' ? 'For example https://emby.example.com. OrbisCast applies Emby's /emby API path automatically; reverse-proxy subpaths are supported.' : 'For example https://jellyfin.example.com. A reverse-proxy subpath is allowed.')
                                 : 'Include the scheme and port, for example https://plex.example.com:32400.'
                         }
                         error={errors.serverUrl}
@@ -438,7 +438,7 @@ function SourceForm({
                             source?.tokenSet
                                 ? `Stored value ending ${source.tokenLast4 ?? '••••'}. Leave blank to keep it.`
                                 : form.kind === 'emby'
-                                  ? 'Create an API key in the Emby Server dashboard under API Keys.'
+                                  ? 'Create an API key in Emby Dashboard → Expert → Advanced → Security.'
                                   : form.kind === 'jellyfin'
                                     ? 'Create an API key in the Jellyfin dashboard under API Keys.'
                                   : 'Copy the token from a Plex client or the Plex web app.'
