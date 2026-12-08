@@ -22,7 +22,7 @@ export type FfmpegProfile = 'default' | 'smooth' | 'low-latency' | 'quality' | '
 const CUSTOM_FFMPEG_FLAGS = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
 
 export function parseCustomFfmpegArgs(value: string): string[] {
-    const args = value.trim().split(/\\s+/).filter(Boolean);
+    const args = value.trim().split(/\s+/).filter(Boolean);
     const safeValue = /^[a-zA-Z0-9_.:+-]{1,64}$/;
     if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
     for (let i = 0; i < args.length; i += 2) {
