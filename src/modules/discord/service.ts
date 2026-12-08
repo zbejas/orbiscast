@@ -280,7 +280,7 @@ export class DiscordService {
         if (!guild) return null;
         const routes = getGuildSettings(this.db, guildId).voiceRoutes;
         const category = classifyPlaybackCategory(categoryText, null);
-        const sportCategories = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports']);
+        const sportCategories = new Set(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports']);
         const selected = routes[category] ??
             (sportCategories.has(category) ? routes['Other Sports'] : undefined) ??
             routes['Live Stream'];
@@ -1021,13 +1021,18 @@ export class DiscordService {
 function classifyPlaybackCategory(group: string | null, title: string | null): string {
     const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
     const categories: Array<[RegExp, string]> = [
+        [/\\bncaaf\\b|\\bcollege football\\b/, 'NCAAF'],
+        [/\\bncaab\\b|\\bcollege basketball\\b/, 'NCAAB'],
+        [/\\bwnba\\b/, 'WNBA'],
+        [/\\batp\\b/, 'ATP'],
+        [/\\bwta\\b/, 'WTA'],
         [/\\bnfl\\b|american football/, 'NFL'],
         [/\\bnba\\b|basketball/, 'NBA'],
         [/\\bnhl\\b|hockey/, 'NHL'],
         [/\\bmlb\\b|baseball/, 'MLB'],
         [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
-        [/\\batp\\b|\\bwta\\b|tennis/, 'Tennis'],
-        [/\\bncaaf\\b|\\bncaab\\b|\\bcollege football\\b|\\bcollege basketball\\b|\\bnhl\\b|\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b/, 'Other Sports'],
+        [/\\btennis\\b/, 'Tennis'],
+        [/\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b|\\bmotorsport\\b/, 'Other Sports'],
     ];
     return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
