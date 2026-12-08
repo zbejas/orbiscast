@@ -108,7 +108,7 @@ describe('IPTV Resilience FFmpeg profile', () => {
 describe('Discord encoder presets', () => {
     it('uses fast encoding for resilience, the fastest preset for low latency, and medium for quality', () => {
         expect(profileEncoderPreset('default')).toBe('veryfast');
-        expect(profileEncoderPreset('smooth')).toBe('veryfast');
+        expect(profileEncoderPreset('smooth')).toBe('superfast');
         expect(profileEncoderPreset('iptv-resilience')).toBe('veryfast');
         expect(profileEncoderPreset('low-latency')).toBe('ultrafast');
         expect(profileEncoderPreset('quality')).toBe('medium');
