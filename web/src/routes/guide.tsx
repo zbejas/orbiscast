@@ -5,6 +5,7 @@ import {
     ChevronRight,
     Clock,
     Info,
+    Play,
     Tv,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -18,7 +19,7 @@ import {
     StatusPill,
     buttonStyles,
 } from '@/components';
-import { useGuide, useNow } from '@/lib/hooks';
+import { useDiscordStatus, useGuide, useNow, useStartIptvPlayback } from '@/lib/hooks';
 import { cn } from '@/lib/cn';
 import {
     clamp,
@@ -55,7 +56,14 @@ function errorMessage(error: unknown): string {
 export function GuidePanel() {
     const todayKey = toDateKey();
     const [day, setDay] = useState(todayKey);
-    const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelName: string } | null>(null);
+    const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelId: number; channelName: string } | null>(null);
+    const [targetGuildId, setTargetGuildId] = useState('');
+    const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('');
+    const discord = useDiscordStatus();
+    const startPlayback = useStartIptvPlayback();
+    const availableGuilds = discord.data?.guilds.filter((guild) => guild.voiceChannels.length > 0) ?? [];
+    const selectedGuild = availableGuilds.find((guild) => guild.id === targetGuildId) ?? availableGuilds[0];
+    const selectedVoiceChannel = selectedGuild?.voiceChannels.find((channel) => channel.id === targetVoiceChannelId) ?? selectedGuild?.voiceChannels[0];
     const guide = useGuide(day);
     const now = useNow(30_000);
     const isToday = day === todayKey;
@@ -212,6 +220,7 @@ export function GuidePanel() {
                                                     onClick={() =>
                                                         setSelected({
                                                             programme: current,
+                                                            channelId: channel.id,
                                                             channelName: channel.name,
                                                         })
                                                     }
@@ -340,6 +349,7 @@ export function GuidePanel() {
                                                                 onClick={() =>
                                                                     setSelected({
                                                                         programme,
+                                                                        channelId: channel.id,
                                                                         channelName: channel.name,
                                                                     })
                                                                 }
@@ -401,15 +411,64 @@ export function GuidePanel() {
                         : undefined
                 }
                 footer={
-                    <button
-                        type="button"
-                        className={buttonStyles({ variant: 'secondary' })}
-                        onClick={() => setSelected(null)}
-                    >
-                        Close
-                    </button>
+                    <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label className="block text-xs text-text-muted">
+                                Discord server
+                                <select
+                                    value={selectedGuild?.id ?? ''}
+                                    onChange={(event) => {
+                                        setTargetGuildId(event.target.value);
+                                        setTargetVoiceChannelId('');
+                                    }}
+                                    disabled={availableGuilds.length === 0}
+                                    className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                >
+                                    {availableGuilds.length === 0 ? <option value="">No voice channels found</option> : null}
+                                    {availableGuilds.map((guild) => <option key={guild.id} value={guild.id}>{guild.name}</option>)}
+                                </select>
+                            </label>
+                            <label className="block text-xs text-text-muted">
+                                Voice channel
+                                <select
+                                    value={selectedVoiceChannel?.id ?? ''}
+                                    onChange={(event) => setTargetVoiceChannelId(event.target.value)}
+                                    disabled={!selectedGuild}
+                                    className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
+                                >
+                                    {selectedGuild?.voiceChannels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+                                </select>
+                            </label>
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                            <button
+                                type="button"
+                                className={buttonStyles({ variant: 'secondary' })}
+                                onClick={() => setSelected(null)}
+                            >
+                                Close
+                            </button>
+                            <button
+                                type="button"
+                                className={buttonStyles({ variant: 'primary' })}
+                                disabled={!selected || !selectedVoiceChannel || startPlayback.isPending}
+                                onClick={() => {
+                                    if (!selected || !selectedGuild || !selectedVoiceChannel) return;
+                                    startPlayback.mutate({
+                                        channelId: selected.channelId,
+                                        guildId: selectedGuild.id,
+                                        voiceChannelId: selectedVoiceChannel.id,
+                                    });
+                                }}
+                            >
+                                <Play size={14} aria-hidden="true" />
+                                {startPlayback.isPending ? 'Starting…' : 'Play in Discord'}
+                            </button>
+                        </div>
+                    </div>
                 }
             >
+                {startPlayback.isError ? <p className="mb-3 text-sm text-danger">{startPlayback.error.message}</p> : null}
                 {selected ? (
                     <div className="space-y-4">
                         <div className="flex flex-wrap items-center gap-2">
