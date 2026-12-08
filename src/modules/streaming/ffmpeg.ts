@@ -54,7 +54,8 @@ export function profileInputOptions(
     if (source !== 'iptv') return [];
     if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
 
-    const isHttp = /^https?:\\/\\//i.test(sourceUrl);
+    const normalizedUrl = sourceUrl.toLowerCase();
+    const isHttp = normalizedUrl.startsWith('http://') || normalizedUrl.startsWith('https://');
     const reconnectOptions = isHttp
         ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', profile === 'iptv-resilience' ? '10' : '5']
         : [];
@@ -74,6 +75,7 @@ export function profileInputOptions(
             '-analyzeduration', '5000000',
             '-rw_timeout', '30000000',
             ...reconnectOptions,
+            ...(isHttp ? ['-reconnect_on_network_error', '1', '-reconnect_on_http_error', '5xx', '-reconnect_max_retries', '10', '-reconnect_delay_total_max', '60'] : []),
         ];
     }
 
