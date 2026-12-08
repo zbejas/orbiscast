@@ -58,12 +58,12 @@ export function GuidePanel() {
     const [day, setDay] = useState(todayKey);
     const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelId: number; channelName: string } | null>(null);
     const [targetGuildId, setTargetGuildId] = useState('');
-    const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('');
+    const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('auto');
     const discord = useDiscordStatus();
     const startPlayback = useStartIptvPlayback();
     const availableGuilds = discord.data?.guilds.filter((guild) => guild.voiceChannels.length > 0) ?? [];
     const selectedGuild = availableGuilds.find((guild) => guild.id === targetGuildId) ?? availableGuilds[0];
-    const selectedVoiceChannel = selectedGuild?.voiceChannels.find((channel) => channel.id === targetVoiceChannelId) ?? selectedGuild?.voiceChannels[0];
+    const selectedVoiceChannel = targetVoiceChannelId === 'auto' ? undefined : selectedGuild?.voiceChannels.find((channel) => channel.id === targetVoiceChannelId);
     const guide = useGuide(day);
     const now = useNow(30_000);
     const isToday = day === todayKey;
@@ -436,6 +436,7 @@ export function GuidePanel() {
                                     disabled={!selectedGuild}
                                     className="mt-1 h-9 w-full rounded-md border border-border bg-raised px-2 text-sm text-text"
                                 >
+                                    <option value="auto">Automatic league routing</option>
                                     {selectedGuild?.voiceChannels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
                                 </select>
                             </label>
@@ -451,13 +452,13 @@ export function GuidePanel() {
                             <button
                                 type="button"
                                 className={buttonStyles({ variant: 'primary' })}
-                                disabled={!selected || !selectedVoiceChannel || startPlayback.isPending}
+                                disabled={!selected || !selectedGuild || (targetVoiceChannelId !== 'auto' && !selectedVoiceChannel) || startPlayback.isPending}
                                 onClick={() => {
-                                    if (!selected || !selectedGuild || !selectedVoiceChannel) return;
+                                    if (!selected || !selectedGuild) return;
                                     startPlayback.mutate({
                                         channelId: selected.channelId,
                                         guildId: selectedGuild.id,
-                                        voiceChannelId: selectedVoiceChannel.id,
+                                        ...(targetVoiceChannelId === 'auto' ? {} : { voiceChannelId: targetVoiceChannelId }),
                                     });
                                 }}
                             >
