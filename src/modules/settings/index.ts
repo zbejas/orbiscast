@@ -18,7 +18,7 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 const systemTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 const ffmpegProfileSchema = z.preprocess(
-    value => value === 'segmentarr' ? 'iptv-resilience' : value,
+    value => value === 'segmentarr' ? 'iptv-resilience' : value === 'custom' ? 'default' : value,
     z.enum(['default', 'smooth', 'low-latency', 'quality', 'iptv-resilience'])
 );
 
@@ -31,7 +31,7 @@ const streamSchema = z.object({
     announcementChannelId: z.string().regex(/^\d{0,25}$/).default('1579566421741011017'),
     ffmpegProfile: ffmpegProfileSchema.default('default'),
     ffmpegMediaProfile: z.preprocess(
-        value => value === 'segmentarr' || value === 'iptv-resilience' ? 'default' : value,
+        value => value === 'segmentarr' || value === 'iptv-resilience' || value === 'custom' ? 'default' : value,
         z.enum(['default', 'smooth', 'low-latency', 'quality'])
     ).default('default'),
 });
