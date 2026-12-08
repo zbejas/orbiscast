@@ -92,6 +92,7 @@ export interface JellyfinItem {
     year: number | null;
     durationMs: number | null;
     summary: string | null;
+    genres: string[];
 }
 
 /** A normalized Jellyfin item with media streams. */
