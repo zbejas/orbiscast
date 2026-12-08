@@ -277,8 +277,10 @@ export interface SettingsDto {
         announcePlaybackStarts: boolean;
         /** Discord text-channel snowflake used for stream-start announcements. */
         announcementChannelId: string;
-        ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom';
+        ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom' | 'segmentarr';
         ffmpegCustomArgs: string;
+        ffmpegMediaProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom' | 'segmentarr';
+        ffmpegMediaCustomArgs: string;
     };
     playback: {
         /** Queue the next episode when the current one ends. */
