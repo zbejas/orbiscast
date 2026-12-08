@@ -16,7 +16,7 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import type { PlaybackStateDto, QueueItemDto, SourceDto } from '@shared/types';
 import {
     ChannelMark,
@@ -122,7 +122,6 @@ function LivePlaybackCard() {
     const seek = useSeekPlayback();
     const skip = useSkipPlayback();
     const toast = useToast();
-    const navigate = useNavigate();
     const now = useNow(1_000);
 
     if (playback.isPending) {
@@ -282,7 +281,7 @@ function LivePlaybackCard() {
                                         Open media
                                     </Link>
                                     <Link to="/iptv?tab=guide" className={buttonStyles({ variant: 'secondary' })}>
-                                        Browse channels
+                                        Open guide
                                     </Link>
                                 </div>
                             </>
@@ -415,19 +414,7 @@ function LivePlaybackCard() {
                                     <button
                                         type="button"
                                         className={buttonStyles({ variant: 'secondary' })}
-                                        onClick={() => {
-                                            stop.mutate(undefined, {
-                                                onSuccess: () => {
-                                                    toast({ title: 'Playback stopped', tone: 'success' });
-                                                    if (state.mode === 'iptv') navigate('/iptv?tab=guide');
-                                                },
-                                                onError: (error) => toast({
-                                                    title: 'Playback did not change',
-                                                    description: errorMessage(error),
-                                                    tone: 'error',
-                                                }),
-                                            });
-                                        }}
+                                        onClick={() => run(stop, 'Playback stopped')}
                                         disabled={stop.isPending}
                                     >
                                         <Square size={14} aria-hidden="true" />
