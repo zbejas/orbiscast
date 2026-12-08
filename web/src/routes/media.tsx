@@ -682,12 +682,12 @@ function QueuePanel({
                         <Field
                             label="Subtitles"
                             htmlFor="current-subtitles"
-                            hint="Changes apply to the live stream."
+                            hint="Temporarily unavailable while subtitle playback is being fixed."
                         >
                             <Select
                                 id="current-subtitles"
                                 value={subtitleValue}
-                                disabled={setSubtitle.isPending}
+                                disabled
                                 onChange={(event) =>
                                     setSubtitle.mutate(toSubtitleMode(event.target.value), {
                                         onSuccess: () =>
@@ -2200,10 +2200,15 @@ export default function MediaPage() {
                                                 {itemDetail.type === 'movie' || itemDetail.type === 'episode' ? (
                                                     <>
                                                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                                                            <Field label="Subtitles" htmlFor="item-subtitles">
+                                                            <Field
+                                                                label="Subtitles"
+                                                                htmlFor="item-subtitles"
+                                                                hint="Temporarily unavailable while subtitle playback is being fixed."
+                                                            >
                                                                 <Select
                                                                     id="item-subtitles"
                                                                     value={subtitle}
+                                                                    disabled
                                                                     onChange={(event) => setSubtitle(event.target.value)}
                                                                 >
                                                                     <option value="auto">Auto (match the file)</option>
