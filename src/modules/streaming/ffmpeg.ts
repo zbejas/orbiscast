@@ -17,6 +17,14 @@ export const LOW_LATENCY_INPUT_OPTIONS = [
 /** Number of FFmpeg stderr lines kept for a failure message. */
 export const FFMPEG_LOG_LINES = 25;
 
+/**
+ * Keeps audio timestamps aligned with the media clock when FFmpeg is
+ * transcoding. The async resampler compensates for timestamp jitter and helps
+ * prevent gradual audio/video drift. Audio filters cannot be used with
+ * stream-copy, so callers must only add this when transcoding is enabled.
+ */
+export const AUDIO_SYNC_OPTIONS = ['-af', 'aresample=async=1000:first_pts=0'];
+
 export type FfmpegProfile = 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom' | 'segmentarr';
 
 const CUSTOM_FFMPEG_FLAGS = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
