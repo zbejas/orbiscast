@@ -69,7 +69,6 @@ describe('settings service', () => {
         settings.update({
             stream: {
                 bitrateVideo: 9000,
-                minimizeLatency: false,
                 announcePlaybackStarts: false,
                 announcementChannelId: '123456789012345678',
             },
@@ -82,7 +81,6 @@ describe('settings service', () => {
         const publicSettings = reloaded.getPublic();
 
         expect(publicSettings.stream.bitrateVideo).toBe(9000);
-        expect(publicSettings.stream.minimizeLatency).toBe(false);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(false);
         expect(publicSettings.stream.announcementChannelId).toBe('123456789012345678');
         expect(publicSettings.playback).toEqual({
