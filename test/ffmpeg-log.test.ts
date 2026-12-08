@@ -91,6 +91,9 @@ describe('IPTV Resilience FFmpeg profile', () => {
         expect(options).toContain('5000000');
         expect(options).toContain('30000000');
         expect(options).toContain('-reconnect');
+        expect(options).toContain('-reconnect_on_network_error');
+        expect(options).toContain('reconnect_max_retries');
+        expect(options).toContain('60');
     });
 
     it('uses a bounded muxing queue without changing Discord output format', () => {
