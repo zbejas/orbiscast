@@ -896,8 +896,25 @@ export class DiscordService {
         }
         if (!active) return;
 
-        const category = classifyPlaybackCategory(state.subtitle, state.title);
-        const status = `${category}: ${state.title?.trim() || 'Live stream'}`.slice(0, 500);
+        let categoryText = state.subtitle;
+        let displayTitle = state.title;
+        if (state.mode === 'iptv' && state.iptvChannelId != null) {
+            const channelRow = getChannelById(this.db, state.iptvChannelId);
+            if (channelRow?.tvgId) {
+                const now = Math.floor(Date.now() / 1000);
+                const programme = queryProgrammes(this.db, {
+                    start: now,
+                    end: now,
+                    channelTvgIds: [channelRow.tvgId],
+                }).find(item => item.startTimestamp <= now && item.stopTimestamp >= now);
+                if (programme) {
+                    categoryText = programme.category || categoryText;
+                    displayTitle = programme.title;
+                }
+            }
+        }
+        const category = classifyPlaybackCategory(categoryText, state.title);
+        const status = `${category}: ${displayTitle?.trim() || 'Live stream'}`.slice(0, 500);
         try {
             await client.rest.put(`/channels/${active}/voice-status`, { body: { status } });
             this.voiceStatusChannelId = active;
@@ -960,7 +977,6 @@ export class DiscordService {
                 }
             }
             if (state.voiceChannelName) lines.push(`**Discord destination:** ${state.voiceChannelName}`);
-            lines.push('Powered by: OrbisCast');
             lines.push('||orbiscast-playback-start||');
 
             await channel.send({
@@ -1012,8 +1028,6 @@ function classifyPlaybackCategory(group: string | null, title: string | null): s
         [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
         [/\\batp\\b|\\bwta\\b|tennis/, 'Tennis'],
         [/\\bncaaf\\b|\\bncaab\\b|\\bcollege football\\b|\\bcollege basketball\\b|\\bnhl\\b|\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b/, 'Other Sports'],
-        [/\\bnews\\b/, 'News'],
-        [/\\bmovie\\b|\\bfilm\\b|entertainment/, 'Entertainment'],
     ];
     return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
