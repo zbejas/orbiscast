@@ -1339,7 +1339,7 @@ export default function MediaPage() {
     const [promptError, setPromptError] = useState<string | null>(null);
     const [promptBusy, setPromptBusy] = useState(false);
     const [quality, setQuality] = useState<MediaQuality>('1080p-8');
-    const [subtitle, setSubtitle] = useState('auto');
+    const [subtitle, setSubtitle] = useState('off');
 
     const mediaSources = useMediaSources();
     const sourceList = mediaSources.data ?? [];
@@ -1470,7 +1470,7 @@ export default function MediaPage() {
     useEffect(() => {
         if (itemDetail) {
             setQuality(selectedSource?.defaultQuality ?? '1080p-8');
-            setSubtitle('auto');
+            setSubtitle('off');
         }
     }, [itemDetail?.itemId, selectedSource?.defaultQuality]);
 
