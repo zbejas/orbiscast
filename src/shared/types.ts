@@ -40,6 +40,8 @@ export interface PlaybackStateDto {
     sourceId: number | null;
     sourceName: string | null;
     sourceKind: MediaSourceKind | null;
+    /** Database channel id for the active IPTV stream, when applicable. */
+    iptvChannelId: number | null;
 }
 
 export interface SourceDto {
