@@ -12,7 +12,7 @@ import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
 import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, buildScaleFilter, KEYFRAME_OPTIONS, profileEncoderPreset, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
-import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
+import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
 
@@ -52,7 +52,6 @@ let settings: StreamSettings = {
     ffmpegProfile: 'default',
     ffmpegMediaProfile: 'default',
 };
-setVideoPacerFloor(settings.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 
 const JOIN_VOICE_TIMEOUT_MS = 20_000;
 const ACCEPT_INVITE_TIMEOUT_MS = 20_000;
@@ -106,7 +105,6 @@ function attachJoinListener(): void {
  */
 export function setStreamSettings(next: StreamSettings): void {
     settings = { ...next };
-    setVideoPacerFloor(next.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 }
 
 /**
