@@ -110,19 +110,6 @@ function attachJoinListener(): void {
  *
  * @param next - Stream settings from SQLite
  */
-function parseCustomFfmpegArgs(value: string): string[] {
-    const args = value.trim().split(/\s+/).filter(Boolean);
-    const allowed = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
-    const valuePattern = /^(?:[a-zA-Z0-9_.:+-]{1,64})$/;
-    if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
-    for (let i = 0; i < args.length; i += 2) {
-        if (!allowed.has(args[i]!) || !valuePattern.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) {
-            throw new Error('Custom FFmpeg arguments contain an unsupported option or value.');
-        }
-    }
-    return args;
-}
-
 export function setStreamSettings(next: StreamSettings): void {
     settings = { ...next };
     setVideoPacerFloor(next.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
@@ -601,13 +588,10 @@ export async function startStreaming(
             x265: { preset: 'veryfast' },
         });
         const profile = settings.ffmpegProfile;
-        const profileInputOptions = profile === 'smooth'
-            ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '15000000']
-            : profile === 'low-latency' ? LOW_LATENCY_INPUT_OPTIONS : [];
         const customArgs = profile === 'custom' ? parseCustomFfmpegArgs(settings.ffmpegCustomArgs) : [];
         const inputOptions = [
             ...(profile === 'default' && settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
-            ...profileInputOptions,
+            ...profileInputOptions(profile),
             ...(options.inputOptions ?? []),
         ];
 
@@ -623,7 +607,7 @@ export async function startStreaming(
                 encoder,
                 customInputOptions: inputOptions,
                 customHeaders: options.headers ?? {},
-                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...(profile === 'quality' ? ['-preset', 'slow', '-crf', '20'] : []), ...customArgs],
+                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...profileOutputOptions(profile), ...customArgs],
             },
             signal
         );
@@ -726,7 +710,9 @@ export async function startMediaStreaming(
             // B-frames, and reading with `-re` leaves the demuxer without the
             // read-ahead that absorbs provider jitter. Both show up as a
             // frozen picture while audio keeps playing.
-            inputOptions: options.inputOptions ?? [],
+            inputOptions: [...profileInputOptions(settings.ffmpegMediaProfile), ...(options.inputOptions ?? [])],
+            ffmpegProfile: settings.ffmpegMediaProfile,
+            ffmpegCustomArgs: settings.ffmpegMediaCustomArgs,
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight
