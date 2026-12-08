@@ -30,7 +30,10 @@ const streamSchema = z.object({
     announcePlaybackStarts: z.boolean().default(true),
     announcementChannelId: z.string().regex(/^\d{0,25}$/).default('1579566421741011017'),
     ffmpegProfile: ffmpegProfileSchema.default('default'),
-    ffmpegMediaProfile: ffmpegProfileSchema.default('default'),
+    ffmpegMediaProfile: z.preprocess(
+        value => value === 'segmentarr' || value === 'iptv-resilience' ? 'default' : value,
+        z.enum(['default', 'smooth', 'low-latency', 'quality'])
+    ).default('default'),
 });
 
 const plexSchema = z.object({
