@@ -889,6 +889,15 @@ export function useSetGuildVoiceRoutes() {
     });
 }
 
+export function useTestVoiceChannel() {
+    return useMutation({
+        mutationFn: ({ guildId, channelId }: { guildId: string; channelId: string }) =>
+            USE_MOCK
+                ? mockApi.testVoiceChannel(guildId, channelId)
+                : api.discord.testVoiceChannel(guildId, channelId),
+    });
+}
+
 export function useLogin() {
     const client = useQueryClient();
     return useMutation({
