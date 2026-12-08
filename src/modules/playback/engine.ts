@@ -39,7 +39,7 @@ export interface PlaybackTarget {
 
 /**
  * On-demand provider contract. The media service implements this once at least
- * one Plex or Jellyfin source is configured.
+ * one Plex, Jellyfin, or Emby source is configured.
  */
 export interface MediaPlaybackProvider {
     playQueue(target: PlaybackTarget): Promise<PlaybackResult>;
@@ -98,7 +98,7 @@ export class PlaybackEngine {
     /**
      * Registers the on-demand media provider.
      *
-     * @param provider - Plex and Jellyfin playback implementation
+     * @param provider - Plex, Jellyfin, and Emby playback implementation
      */
     setMediaProvider(provider: MediaPlaybackProvider): void {
         this.media = provider;
