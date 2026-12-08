@@ -11,7 +11,7 @@
 
 OrbisCast streams IPTV channels and on-demand Plex, Jellyfin, or Emby media into Discord voice channels. A browser-based WebUI manages the bot, IPTV sources, channel visibility, the EPG, media sources, Discord permissions, streaming settings, and logs. Configuration lives in SQLite, not in environment variables.
 
-Each media source adds a virtual on-demand channel. When selected in Discord it joins the voice channel and loops a branded placeholder. Playback starts only when someone picks a movie or episode in the WebUI. One queue can mix Plex, Jellyfin, and Emby items, with play, pause, resume, stop, skip, reorder, shuffle, and clear. OrbisCast saves playback progress, so the Dashboard and Media page offer Continue watching with Resume from the last position. The Dashboard lists the viewers currently in the stream voice channel, and the viewer count stays visible in the now-playing surfaces on every page. When an episode is finished, it recommends the next episode of that series.
+Each media source adds a virtual on-demand channel. When selected in Discord it joins the voice channel and loops a branded placeholder. Playback starts only when someone picks a movie or episode in the WebUI. The Media page lets you switch between enabled libraries and filter titles by genre. One queue can mix Plex, Jellyfin, and Emby items, with play, pause, resume, stop, skip, reorder, shuffle, and clear. OrbisCast saves playback progress, so the Dashboard and Media page offer Continue watching with Resume from the last position. The Dashboard lists the viewers currently in the stream voice channel, and the viewer count stays visible in the now-playing surfaces on every page. When an episode is finished, it recommends the next episode of that series.
 
 > [!CAUTION]
 > Self-bots violate Discord's Terms of Service and can get an account banned. Use a secondary account and accept the risk. Never commit real tokens. The WebUI encrypts Discord and media server tokens at rest, but the host and the `data/` volume still need protection.
@@ -40,7 +40,7 @@ docker compose up -d
 
 Open `http://localhost:3000` or `http://<host-ip>:3000` and follow the setup checklist:
 
-1. Save your Discord bot token and user token, then add the bot to your server from the Discord page. The bot creates a one-time invite and the streaming account joins automatically. The connection cards turn green when both clients log in.
+1. Save your Discord bot token and user token, then add the bot to your server from the Discord page. The bot creates a one-time invite and the streaming account joins automatically. The connection cards turn green when both clients log in. Set the server's system channel and grant the bot Send Messages and Mention Everyone there; OrbisCast posts @everyone when an IPTV or on-demand stream starts.
 2. Add an IPTV source. Paste the M3U URL and, optionally, an XMLTV URL.
 3. Pick which channels are visible. New sources start with every channel hidden.
 4. Add a Plex, Jellyfin, or Emby source on the Media sources page if you want on-demand playback. Enter the server URL and token or API key, then enable the libraries you want to browse.
