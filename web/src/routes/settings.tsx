@@ -172,7 +172,7 @@ function validateField(key: FieldKey, form: SettingsForm): string | undefined {
             return numberError(form.defaultStreamTimeout, 1, 1440, 'Fallback stream timeout');
         case 'announcementChannelId':
             if (!form.announcePlaybackStarts) return undefined;
-            return /^\\d{17,20}$/.test(form.announcementChannelId.trim())
+            return /^\d{17,20}$/.test(form.announcementChannelId.trim())
                 ? undefined
                 : 'Enter a valid Discord text-channel ID (17–20 digits).';
         case 'timezone':
