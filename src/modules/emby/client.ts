@@ -439,7 +439,7 @@ export class EmbyClient {
 }
 
 /** The item fields requested from Emby list endpoints. */
-const ITEM_FIELDS = 'Overview,ProductionYear,RunTimeTicks,SeriesId,SeasonId,ParentId,ImageTags';
+const ITEM_FIELDS = 'Overview,ProductionYear,RunTimeTicks,SeriesId,SeasonId,ParentId,ImageTags,Genres';
 /** The item types browsable from a library. */
 const ITEM_TYPES = 'Movie,Series';
 
@@ -466,6 +466,7 @@ export function normalizeEmbyItem(raw: EmbyRawItem, libraryKey: string): EmbyIte
         year: toFiniteNumber(raw.ProductionYear),
         durationMs: ticksToMs(raw.RunTimeTicks),
         summary: raw.Overview ?? null,
+        genres: normalizeGenres(raw.Genres),
     };
 }
 
@@ -512,6 +513,11 @@ function normalizeItemType(value: string | undefined): EmbyItem['type'] {
     if (value === 'Season') return 'season';
     if (value === 'Episode') return 'episode';
     throw new EmbyError(`Unsupported Emby item type: ${value ?? 'missing'}`, 'MALFORMED_RESPONSE');
+}
+
+function normalizeGenres(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.filter((genre): genre is string => typeof genre === 'string').map(genre => genre.trim()).filter(Boolean))];
 }
 
 function normalizeLibraryType(value: string | undefined): MediaLibraryType {
