@@ -36,6 +36,7 @@ import { AuthSetupError, AuthValidationError } from '../modules/auth/setup';
 import { AuthenticationRequiredError } from '../modules/auth';
 import { PlexError } from '../modules/plex';
 import { JellyfinError } from '../modules/jellyfin/client';
+import { EmbyError } from '../modules/emby/client';
 import { isAPIError } from 'better-auth/api';
 import type { AuthAdapter } from './auth';
 import type { MediaQuality, PlaybackStateDto, QueueItemDto } from '../shared/types';
@@ -107,7 +108,7 @@ const subtitleModeSchema = z
 
 const mediaSourceSchema = z
     .object({
-        kind: z.enum(['plex', 'jellyfin']),
+        kind: z.enum(['plex', 'jellyfin', 'emby']),
         name: z.string().min(1).max(120),
         serverUrl: urlSchema,
         token: z.string().min(1),
@@ -1083,7 +1084,7 @@ export function createApp(services: AppServices) {
             });
             return;
         }
-        if (error instanceof PlexError || error instanceof JellyfinError) {
+        if (error instanceof PlexError || error instanceof JellyfinError || error instanceof EmbyError) {
             res.status(502).json({
                 error: { code: error.code.toLowerCase(), message: error.message },
             });
