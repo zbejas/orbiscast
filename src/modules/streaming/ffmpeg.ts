@@ -46,17 +46,24 @@ export function profileEncoderPreset(profile: FfmpegProfile): 'ultrafast' | 'ver
  * Input options are intentionally source-aware. HTTP reconnect flags are
  * useful for live IPTV URLs but should not be imposed on local/on-demand files.
  */
-export function profileInputOptions(profile: FfmpegProfile, source: FfmpegSourceType = 'iptv'): string[] {
-    if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
+export function profileInputOptions(
+    profile: FfmpegProfile,
+    source: FfmpegSourceType = 'iptv',
+    sourceUrl = ''
+): string[] {
     if (source !== 'iptv') return [];
+    if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
+
+    const isHttp = /^https?:\\/\\//i.test(sourceUrl);
+    const reconnectOptions = isHttp
+        ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', profile === 'iptv-resilience' ? '10' : '5']
+        : [];
 
     if (profile === 'smooth') {
         return [
             '-fflags', '+genpts+discardcorrupt',
             '-rw_timeout', '20000000',
-            '-reconnect', '1',
-            '-reconnect_streamed', '1',
-            '-reconnect_delay_max', '5',
+            ...reconnectOptions,
         ];
     }
 
@@ -66,9 +73,7 @@ export function profileInputOptions(profile: FfmpegProfile, source: FfmpegSource
             '-probesize', '5000000',
             '-analyzeduration', '5000000',
             '-rw_timeout', '30000000',
-            '-reconnect', '1',
-            '-reconnect_streamed', '1',
-            '-reconnect_delay_max', '10',
+            ...reconnectOptions,
         ];
     }
 
