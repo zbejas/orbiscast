@@ -914,12 +914,16 @@ export default function DashboardPage() {
                 title="Dashboard"
                 meta="One streamer, one stream"
                 actions={
-                    <span className="hidden sm:inline-flex">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link to="/iptv?tab=guide" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
+                            <Radio size={14} aria-hidden="true" />
+                            Open Guide
+                        </Link>
                         <Link to="/media" className={buttonStyles({ variant: 'primary', size: 'sm' })}>
                             <Film size={14} aria-hidden="true" />
-                            Open media
+                            Open Media
                         </Link>
-                    </span>
+                    </div>
                 }
             />
             <div className="mx-auto w-full max-w-[1600px] space-y-5 p-3 sm:p-5 xl:p-6">
