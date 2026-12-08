@@ -94,20 +94,26 @@ describe('settings service', () => {
         expect(publicSettings.auth.enabled).toBe(true);
     });
 
-    it('persists separate IPTV and on-demand FFmpeg profiles and custom arguments', () => {
+    it('persists separate IPTV and on-demand Discord presets', () => {
         settings.update({
             stream: {
-                ffmpegProfile: 'segmentarr',
-                ffmpegCustomArgs: '-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1',
-                ffmpegMediaProfile: 'custom',
-                ffmpegMediaCustomArgs: '-threads 4 -preset veryfast -crf 22',
+                ffmpegProfile: 'iptv-resilience',
+                ffmpegMediaProfile: 'quality',
             },
         });
 
-        expect(settings.getPublic().stream.ffmpegProfile).toBe('segmentarr');
-        expect(settings.getPublic().stream.ffmpegCustomArgs).toBe('-fflags +discardcorrupt+genpts+nobuffer -flush_packets 1');
-        expect(settings.getPublic().stream.ffmpegMediaProfile).toBe('custom');
-        expect(settings.getPublic().stream.ffmpegMediaCustomArgs).toBe('-threads 4 -preset veryfast -crf 22');
+        expect(settings.getPublic().stream.ffmpegProfile).toBe('iptv-resilience');
+        expect(settings.getPublic().stream.ffmpegMediaProfile).toBe('quality');
+    });
+
+    it('migrates the retired Segmentarr profile name without losing saved settings', () => {
+        connection.sqlite.prepare('update settings set value = ? where key = ?').run(
+            JSON.stringify({ ffmpegProfile: 'segmentarr', ffmpegMediaProfile: 'segmentarr' }),
+            'stream'
+        );
+        const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
+        expect(reloaded.getPublic().stream.ffmpegProfile).toBe('iptv-resilience');
+        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('iptv-resilience');
     });
 
     it('updates playback preferences without resetting the other toggle', () => {
