@@ -11,7 +11,7 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { appendFfmpegLine, buildScaleFilter, KEYFRAME_OPTIONS, LOW_LATENCY_INPUT_OPTIONS } from './ffmpeg';
+import { appendFfmpegLine, buildScaleFilter, KEYFRAME_OPTIONS, LOW_LATENCY_INPUT_OPTIONS, parseCustomFfmpegArgs, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
