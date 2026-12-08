@@ -248,8 +248,9 @@ export class DiscordService {
         if (!guild) return null;
         const routes = getGuildSettings(this.db, guildId).voiceRoutes;
         const category = classifyPlaybackCategory(categoryText, null);
+        const sportCategories = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'EPL', 'Tennis', 'Other Sports']);
         const selected = routes[category] ??
-            (category !== 'Live Stream' ? routes['Other Sports'] : undefined) ??
+            (sportCategories.has(category) ? routes['Other Sports'] : undefined) ??
             routes['Live Stream'];
         return selected && guild.voiceChannels.some(channel => channel.id === selected) ? selected : null;
     }
