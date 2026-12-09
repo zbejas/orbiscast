@@ -26,7 +26,7 @@ describe('automatic video encoder selection', () => {
         expect(selection.kind).toBe('software');
         expect(selection.softwareCodec).toBe('libopenh264');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('libopenh264');
-        expect(selection.encoder(5000, 7500).H264?.options).toEqual({ profile: 'baseline' });
+        expect(selection.encoder(5000, 7500).H264?.options).toContain('-profile:v baseline');
     });
     it('retries in software only for an early hardware encoder startup failure', () => {
         expect(shouldFallbackToSoftware('nvenc', 'Error while opening encoder', false, false)).toBe(true);

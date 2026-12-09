@@ -102,7 +102,7 @@ function createSoftwareEncoder(profile: FfmpegProfile, useOpenH264: boolean): Re
             ...settings,
             H264: {
                 name: FF_ENCODER_LIBOPENH264,
-                options: { profile: 'baseline' },
+                options: ['-profile:v baseline'],
             },
         };
     }) as ReturnType<typeof Encoders.software>;
