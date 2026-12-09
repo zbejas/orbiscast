@@ -475,7 +475,7 @@ export function GuidePanel() {
                                                 key={channel.id}
                                                 className="grid grid-cols-[13rem_minmax(0,1fr)] border-t border-border"
                                             >
-                                                <div className="oc-epg-channel flex h-[4.75rem] items-center gap-2.5 px-3">
+                                                <div className="oc-epg-channel flex h-full min-h-[7.5rem] items-center gap-2.5 px-3">
                                                     <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                     <div className="min-w-0">
                                                         <p className="truncate text-xs font-medium text-text">
