@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream';
 import { demux, Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
 import { AudioStream, VideoStream } from './media-stream';
-import { appendFfmpegLine, KEYFRAME_OPTIONS } from './ffmpeg';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, KEYFRAME_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -28,6 +28,7 @@ export interface PersistentStreamOptions {
     bitrateVideoMax: number;
     encoder: ReturnType<typeof Encoders.software>;
     inputOptions: string[];
+    ffmpegProfile: FfmpegProfile;
     headers: Record<string, string>;
     /** Cap the re-encode height. Discord does not need more than 1080p. */
     maxHeight?: number;
@@ -219,7 +220,9 @@ export class PersistentStream {
                     ...(this.options.scaleFilter && !this.options.noTranscoding
                         ? ['-vf', this.options.scaleFilter]
                         : []),
-                    ...KEYFRAME_OPTIONS,
+                    ...(!this.options.noTranscoding ? KEYFRAME_OPTIONS : []),
+                    ...(!this.options.noTranscoding ? AUDIO_SYNC_OPTIONS : []),
+                    ...profileOutputOptions(this.options.ffmpegProfile),
                 ],
             },
             abort.signal

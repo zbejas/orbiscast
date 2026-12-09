@@ -144,12 +144,24 @@ Plex needs its `X-Plex-*` headers and Jellyfin needs its `Authorization` header.
 - Jellyfin segment requests drop `StartTimeTicks` because the server rejects it there.
 - Only one proxy per source is running at a time. Changing the source URL or token rebuilds it.
 - The Discord re-encode fits a 1920x1080 box, or 1280x720 for the 720p preset, without upscaling either dimension. Scaling by height alone turned a 1920x800 movie into 2592x1080, which is more pixels than the encoder target covers.
-- Forced IDR frames are every two seconds (`KEYFRAME_OPTIONS`). The library's one-second interval produced 150 KB or larger keyframes at 1080p, which arrived as visible video stalls while audio continued.
+- Discord output keeps a one-second keyframe recovery cadence (`KEYFRAME_OPTIONS`) so viewers can join and recover without waiting through an unnecessarily long GOP.
 - A 4K queue preset still asks the provider for 4K, but the Discord output fits 1080p. Without the cap the software encoder cannot keep up and viewers get a frozen or black frame.
-- On-demand playback keeps FFmpeg's default input buffering. `-re` and the low-latency input flags are for live IPTV; they leave the demuxer without the read-ahead that absorbs provider jitter, which shows up as a frozen picture while audio keeps playing.
+- On-demand playback keeps FFmpeg's default input read-ahead. IPTV reconnect and timestamp-repair options are source-aware and are never blindly applied to local/on-demand media. The Low Latency preset is intended for stable live IPTV sources, not jittery on-demand providers.
 - Jellyfin can take 15 to 20 seconds to produce the first HLS segment for a 4K source. The Discord stream shows black until that first frame arrives.
 
 Plex builds `/video/:/transcode/universal/start.m3u8` with `path`, `mediaIndex`, `partIndex`, `protocol=hls`, `directPlay=0`, `directStream=0`, `subtitles=burn`, `videoResolution`, `videoBitrate`, `maxVideoBitrate`, `offset`, and `session`. Jellyfin builds `/Videos/{itemId}/master.m3u8` with the quality, subtitle, seek, and session parameters.
+
+## Discord FFmpeg profiles
+
+The FFmpeg settings page exposes fixed OrbisCast presets only. IPTV and on-demand media keep separate selections because their buffering needs differ:
+
+- **Default:** balanced Discord H.264 encoding with normal input buffering.
+- **Smooth Playback:** efficient encoding plus timestamp repair and corrupt-packet handling for IPTV; HTTP reconnect options are added only for HTTP(S) sources.
+- **Low Latency:** fastest H.264 encoding and reduced input buffering for stable live IPTV. It is intentionally not applied to on-demand media.
+- **Quality:** medium-speed H.264 encoding for higher image quality when CPU headroom is available.
+- **IPTV Resilience:** deeper live-source probing, timestamp repair, corrupt-packet handling, longer I/O timeout, and HTTP reconnect attempts. It does not pretend to provide HLS segment stitching or MPEG-TS timeline reconstruction.
+
+All profiles target Discord's H.264 Go Live pipeline. Custom FFmpeg commands are not exposed. Stream-copy mode bypasses the encoder and cannot repair non-compliant sources; the streaming library requires keyframes about every second and no B-frames for reliable no-transcode playback, so transcoding should remain enabled unless the source is known to meet those constraints. The existing on-demand stall watchdog and source-recovery logic remains responsible for recovering stalled provider sessions.
 
 ## Stream recovery
 

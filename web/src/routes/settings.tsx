@@ -9,13 +9,13 @@ import {
     Field,
     IconButton,
     Input,
+    Textarea,
     Notice,
     PageHeader,
     Select,
     Skeleton,
     StatusPill,
     Switch,
-    Textarea,
     buttonStyles,
     useToast,
 } from '@/components';
@@ -82,13 +82,12 @@ interface SettingsForm {
     trustedOrigins: string;
     bitrateVideo: string;
     bitrateVideoMax: string;
-    minimizeLatency: boolean;
     disableTranscode: boolean;
     defaultStreamTimeout: string;
     announcePlaybackStarts: boolean;
     announcementChannelId: string;
     ffmpegProfile: SettingsDto['stream']['ffmpegProfile'];
-    ffmpegCustomArgs: string;
+    ffmpegMediaProfile: SettingsDto['stream']['ffmpegMediaProfile'];
     playback: SettingsDto['playback'];
     authEnabled: boolean;
 }
@@ -112,13 +111,12 @@ function toForm(settings: SettingsDto): SettingsForm {
         trustedOrigins: settings.trustedOrigins.join('\n'),
         bitrateVideo: String(settings.stream.bitrateVideo),
         bitrateVideoMax: String(settings.stream.bitrateVideoMax),
-        minimizeLatency: settings.stream.minimizeLatency,
         disableTranscode: settings.stream.disableTranscode,
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
         announcePlaybackStarts: settings.stream.announcePlaybackStarts,
         announcementChannelId: settings.stream.announcementChannelId,
         ffmpegProfile: settings.stream.ffmpegProfile,
-        ffmpegCustomArgs: settings.stream.ffmpegCustomArgs,
+        ffmpegMediaProfile: settings.stream.ffmpegMediaProfile,
         playback: settings.playback,
         authEnabled: settings.auth.enabled,
     };
@@ -140,13 +138,12 @@ function toDto(
         stream: {
             bitrateVideo: Number(form.bitrateVideo),
             bitrateVideoMax: Number(form.bitrateVideoMax),
-            minimizeLatency: form.minimizeLatency,
             disableTranscode: form.disableTranscode,
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
             announcePlaybackStarts: form.announcePlaybackStarts,
             announcementChannelId: form.announcementChannelId.trim(),
             ffmpegProfile: form.ffmpegProfile,
-            ffmpegCustomArgs: form.ffmpegCustomArgs.trim(),
+            ffmpegMediaProfile: form.ffmpegMediaProfile,
         },
         playback: form.playback,
         auth: {
@@ -629,14 +626,6 @@ export default function SettingsPage() {
                                 </Field>
                                 <div className="space-y-2 rounded-[20px] bg-bg/30 p-3 sm:col-span-2 sm:mt-1 lg:col-span-1 lg:mt-0">
                                     <Switch
-                                        checked={form.minimizeLatency}
-                                        onChange={(event) =>
-                                            updateField('minimizeLatency', event.target.checked)
-                                        }
-                                        label="Minimize latency"
-                                        description="Favor a shorter buffer over a steadier stream."
-                                    />
-                                    <Switch
                                         checked={form.disableTranscode}
                                         onChange={(event) =>
                                             updateField('disableTranscode', event.target.checked)
@@ -680,25 +669,57 @@ export default function SettingsPage() {
                         <Section
                             id="ffmpeg"
                             title="FFmpeg"
-                            description="Choose how OrbisCast handles IPTV playback. Changes apply to the next stream; Default preserves the current behavior."
+                            description="Discord-specific playback presets. IPTV and on-demand have separate selections; changes apply to the next stream."
                         >
                             <div className="space-y-4">
-                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint="Smooth favors reconnect resilience; Low Latency reduces buffering; Quality uses a slower encoder preset.">
+                                <Field label="Playback profile" htmlFor="ffmpeg-profile" hint={form.ffmpegProfile === 'default'
+                                        ? 'Balanced Discord playback with normal source buffering and efficient H.264 encoding.'
+                                        : form.ffmpegProfile === 'smooth'
+                                            ? 'For unstable HTTP IPTV streams: repairs missing timestamps, discards corrupt packets, and retries interrupted HTTP delivery.'
+                                            : form.ffmpegProfile === 'low-latency'
+                                                ? 'For stable live sources where response time matters. Uses minimal input buffering and the fastest encoder; may stutter on jittery feeds.'
+                                                : form.ffmpegProfile === 'quality'
+                                                    ? 'Uses a slower H.264 encoder preset for better image quality when the server has CPU headroom.'
+                                                    : 'For difficult IPTV sources: deeper stream probing, timestamp repair, corrupt-packet handling, longer timeouts, and HTTP reconnects.'}>
                                     <Select id="ffmpeg-profile" value={form.ffmpegProfile} onChange={(event) => updateField('ffmpegProfile', event.target.value as SettingsForm['ffmpegProfile'])}>
                                         <option value="default">Default</option>
                                         <option value="smooth">Smooth Playback</option>
                                         <option value="low-latency">Low Latency</option>
                                         <option value="quality">Quality</option>
-                                        <option value="custom">Custom</option>
+                                        <option value="iptv-resilience">IPTV Resilience</option>
                                     </Select>
                                 </Field>
-                                {form.ffmpegProfile === 'custom' ? (
-                                    <Field label="Custom FFmpeg arguments" htmlFor="ffmpeg-custom-args" hint="Enter approved flag/value pairs separated by spaces. Example: -threads 4 -preset veryfast -crf 22. Unsupported or unsafe options are rejected.">
-                                        <Textarea id="ffmpeg-custom-args" rows={4} value={form.ffmpegCustomArgs} onChange={(event) => updateField('ffmpegCustomArgs', event.target.value)} placeholder="-threads 4 -preset veryfast -crf 22" />
-                                    </Field>
+                                <div className="border-t border-border/50 pt-4">
+                                    <h3 className="text-sm font-semibold text-text">On-demand playback</h3>
+                                    <p className="mt-1 text-xs text-text-muted">Separate settings for movies, episodes, and other on-demand playback. Default preserves existing behavior.</p>
+                                </div>
+                                <Field
+                                    label="On-demand playback profile"
+                                    htmlFor="ffmpeg-media-profile"
+                                    hint={form.ffmpegMediaProfile === 'default'
+                                        ? 'Balanced playback with read-ahead preserved to absorb source and network fluctuations.'
+                                        : form.ffmpegMediaProfile === 'smooth'
+                                            ? 'Keeps the normal on-demand read-ahead strategy and uses efficient encoding; source stalls remain managed by the media watchdog.'
+                                            : form.ffmpegMediaProfile === 'low-latency'
+                                                ? 'Uses the fastest encoder for responsive playback without disabling on-demand input read-ahead.'
+                                                : form.ffmpegMediaProfile === 'quality'
+                                                    ? 'Uses the medium H.264 encoder preset for higher visual quality; requires more CPU.'
+                                                    : 'Uses the medium H.264 encoder preset for higher visual quality; requires more CPU.'}
+                                >
+                                    <Select id="ffmpeg-media-profile" value={form.ffmpegMediaProfile} onChange={(event) => updateField('ffmpegMediaProfile', event.target.value as SettingsForm['ffmpegMediaProfile'])}>
+                                        <option value="default">Default</option>
+                                        <option value="smooth">Smooth Playback</option>
+                                        <option value="low-latency">Low Latency</option>
+                                        <option value="quality">Quality</option>
+                                    </Select>
+                                </Field>
+                                {form.ffmpegProfile === 'iptv-resilience' ? (
+                                    <Notice tone="info" title="IPTV Resilience">
+                                        Adds timestamp generation, corrupt-packet handling, deeper source probing, longer network timeouts, and HTTP reconnect attempts for live IPTV. On-demand playback retains its own read-ahead and stall-recovery behavior.
+                                    </Notice>
                                 ) : null}
-                                <Notice tone="info" title="Safe configuration">
-                                    Custom options are restricted to a validated allowlist. OrbisCast does not execute a shell command, and compatible streams continue to use the existing remux/transcode behavior.
+                                <Notice tone="info" title="Discord playback presets">
+                                    OrbisCast manages FFmpeg options internally to keep the output compatible with Discord Go Live. Custom FFmpeg commands and flags are not exposed.
                                 </Notice>
                             </div>
                         </Section>

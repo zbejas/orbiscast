@@ -1,50 +1,109 @@
 /**
- * Valid low-latency input options. The streaming library's `minimizeLatency`
- * passes `-flags lowdelay`, which FFmpeg rejects (the decoder constant is
- * `low_delay`), so OrbisCast applies the same intent itself.
+ * FFmpeg behavior presets for OrbisCast's Discord Go Live output.
+ *
+ * These options are deliberately conservative: Discord's WebRTC transport
+ * already adapts its bitrate and frame rate. Input-side buffering is therefore
+ * selected by source type and preset instead of globally disabling read-ahead.
  */
-export const LOW_LATENCY_INPUT_OPTIONS = [
-    '-fflags',
-    'nobuffer',
-    '-flags',
-    'low_delay',
-    '-flush_packets',
-    '1',
-    '-max_delay',
-    '100000',
-];
+export type FfmpegProfile = 'default' | 'smooth' | 'low-latency' | 'quality' | 'iptv-resilience';
+export type FfmpegSourceType = 'iptv' | 'media';
 
 /** Number of FFmpeg stderr lines kept for a failure message. */
 export const FFMPEG_LOG_LINES = 25;
 
 /**
- * Seconds between forced IDR frames.
- *
- * The streaming library hardcodes a one-second interval. At 1080p a one-second
- * keyframe can be 150 KB or more, so the burst is a large fraction of the
- * configured bitrate and arrives as a visible stall when the network cannot
- * drain it instantly. Two seconds keeps the join delay reasonable while
- * halving the number of keyframe bursts and making each one smaller.
+ * Keeps transcoded audio aligned to the media clock. Do not use for stream-copy:
+ * audio filters require decoding and would force an otherwise avoidable transcode.
  */
-export const KEYFRAME_INTERVAL_SECONDS = 2;
+export const AUDIO_SYNC_OPTIONS = ['-af', 'aresample=async=1000:first_pts=0'];
 
-/** FFmpeg options that replace the library's one-second keyframe interval. */
+/**
+ * The Discord video-stream library's normal GOP is one second. Keep OrbisCast
+ * aligned with that recovery cadence rather than lengthening keyframe spacing.
+ */
+export const KEYFRAME_INTERVAL_SECONDS = 1;
 export const KEYFRAME_OPTIONS = [
     '-force_key_frames',
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,
 ];
 
+/** Decoder options for the Low Latency preset only. */
+export const LOW_LATENCY_INPUT_OPTIONS = [
+    '-fflags', 'nobuffer',
+    '-flags', 'low_delay',
+    '-flush_packets', '1',
+    '-max_delay', '100000',
+];
+
+/** Encoder speed is selected per preset; all outputs remain Discord H.264. */
+export function profileEncoderPreset(profile: FfmpegProfile): 'ultrafast' | 'superfast' | 'veryfast' | 'medium' {
+    if (profile === 'low-latency') return 'ultrafast';
+    if (profile === 'smooth') return 'superfast';
+    if (profile === 'quality') return 'medium';
+    return 'veryfast';
+}
+
 /**
- * Builds a scale filter that fits the source inside a 16:9 output box without
- * upscaling either dimension.
- *
- * The streaming library's `scale=-2:height` preserves the aspect ratio from
- * the height alone, so a 1920x800 movie becomes 2592x1080. Discord does not
- * need pixels above 1080p, and the extra width makes the software encoder do
- * more work than the quality preset promises.
- *
- * @param maxHeight - Output height cap for the selected quality
- * @returns An FFmpeg scale filter expression
+ * Input options are intentionally source-aware. HTTP reconnect flags are
+ * useful for live IPTV URLs but should not be imposed on local/on-demand files.
+ */
+export function profileInputOptions(
+    profile: FfmpegProfile,
+    source: FfmpegSourceType = 'iptv',
+    sourceUrl = ''
+): string[] {
+    if (source !== 'iptv') return [];
+    if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
+
+    const normalizedUrl = sourceUrl.toLowerCase();
+    const isHttp = normalizedUrl.startsWith('http://') || normalizedUrl.startsWith('https://');
+    const reconnectOptions = isHttp
+        ? [
+            '-reconnect', '1',
+            '-reconnect_streamed', '1',
+            '-reconnect_delay_max', profile === 'iptv-resilience' ? '10' : '5',
+        ]
+        : [];
+
+    if (profile === 'smooth') {
+        return [
+            '-fflags', '+genpts+discardcorrupt',
+            '-rw_timeout', '20000000',
+            ...reconnectOptions,
+        ];
+    }
+
+    if (profile === 'iptv-resilience') {
+        return [
+            '-fflags', '+genpts+discardcorrupt',
+            '-probesize', '5000000',
+            '-analyzeduration', '5000000',
+            '-rw_timeout', '30000000',
+            ...reconnectOptions,
+            ...(isHttp
+                ? [
+                    '-reconnect_on_network_error', '1',
+                    '-reconnect_on_http_error', '5xx',
+                    '-reconnect_max_retries', '10',
+                    '-reconnect_delay_total_max', '60',
+                ]
+                : []),
+        ];
+    }
+
+    return [];
+}
+
+/** Output muxing options are kept small to avoid needless queue growth. */
+export function profileOutputOptions(profile: FfmpegProfile): string[] {
+    if (profile === 'low-latency') return ['-flush_packets', '1', '-max_delay', '100000'];
+    if (profile === 'iptv-resilience') return ['-max_muxing_queue_size', '2048'];
+    return [];
+}
+
+/**
+ * Builds a Discord 16:9 scale box without upscaling either source dimension.
+ * The optional bottom safe area keeps burned-in subtitles away from the frame edge.
  */
 export function buildScaleFilter(maxHeight: number, bottomSafeAreaPx = 0): string {
     const height = Math.max(2, Math.round(maxHeight));
@@ -56,31 +115,17 @@ export function buildScaleFilter(maxHeight: number, bottomSafeAreaPx = 0): strin
 }
 
 /**
- * Filters FFmpeg's verbose output down to lines that help explain a failure,
- * skipping the version banner, build configuration, and library metadata.
- *
- * @param line - One line of FFmpeg stderr
- * @returns True if the line is worth keeping
+ * Filters FFmpeg's verbose output down to lines that help explain a failure.
  */
 export function isUsefulFfmpegLine(line: string): boolean {
     const text = line.trim();
     if (!text) return false;
-    return !/^(ffmpeg version|built with|configuration:|lib(avutil|avcodec|avformat|avdevice|avfilter|swscale|swresample|postproc)\b)/.test(
-        text
-    );
+    return !/^(ffmpeg version|built with|configuration:|lib(avutil|avcodec|avformat|avdevice|avfilter|swscale|swresample|postproc)\b)/.test(text);
 }
 
-/**
- * Appends a useful FFmpeg stderr line to a bounded tail buffer.
- *
- * @param lines - Buffer to update in place
- * @param line - One line of FFmpeg stderr
- * @param limit - Maximum number of lines to keep
- */
+/** Appends a useful FFmpeg stderr line to a bounded tail buffer. */
 export function appendFfmpegLine(lines: string[], line: string, limit = FFMPEG_LOG_LINES): void {
     if (!isUsefulFfmpegLine(line)) return;
     lines.push(line.trim());
-    while (lines.length > limit) {
-        lines.shift();
-    }
+    while (lines.length > limit) lines.shift();
 }

@@ -1049,9 +1049,17 @@ export class DiscordService {
                 return;
             }
             const title = state.title?.trim() || (state.mode === 'iptv' ? 'IPTV channel' : 'on-demand media');
+            // Episode playback carries the parent series name in subtitle. Lead
+            // with that series name in Discord so announcements never read only
+            // "Episode 1"; keep the episode title as useful secondary detail.
+            const seriesTitle = state.mode === 'media' ? state.subtitle?.trim() : null;
+            const announcementTitle = seriesTitle || title;
             const lines = [state.mode === 'iptv'
                 ? `@everyone 📺 **${title}** is now live.`
-                : `@everyone 🎬 **${title}** is now playing.`];
+                : `@everyone 🎬 **${announcementTitle}** is now playing.`];
+            if (seriesTitle && title && title !== seriesTitle) {
+                lines.push(`**Episode:** ${title}`);
+            }
 
             if (state.mode === 'iptv' && state.iptvChannelId != null) {
                 const channelRow = getChannelById(this.db, state.iptvChannelId);
