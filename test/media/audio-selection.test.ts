@@ -23,6 +23,12 @@ describe('selectEnglishAudioStream', () => {
             expect(selectEnglishAudioStream([audio({ language })])?.language).toBe(language);
         }
     });
+    it('recognizes English in Emby display titles when the language metadata is missing', () => {
+        expect(selectEnglishAudioStream([
+            audio({ id: 30, language: null, displayTitle: 'German - DTS-HD MA' }),
+            audio({ id: 31, language: null, displayTitle: 'English - TrueHD Atmos' }),
+        ])?.id).toBe(31);
+    });
     it('returns null when no English audio track exists or language is unknown', () => {
         expect(selectEnglishAudioStream([audio({ language: 'deu' })])).toBeNull();
         expect(selectEnglishAudioStream([audio({ language: null })])).toBeNull();
