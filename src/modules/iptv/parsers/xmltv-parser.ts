@@ -24,9 +24,9 @@ export interface ParsedXMLTV {
  */
 type XmlNode = Record<string, any>;
 type SaxTag = { name: string; attributes: Record<string, unknown> };
-type SaxParser = NodeJS.ReadWriteStream & {
+interface SaxParser extends NodeJS.ReadWriteStream {
     on(event: string, listener: (...args: any[]) => void): this;
-};
+}
 
 const sax = createRequire(join(process.cwd(), 'package.json'))('sax') as {
     createStream(strict: boolean, options?: Record<string, unknown>): SaxParser;
