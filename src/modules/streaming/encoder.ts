@@ -22,10 +22,10 @@ export interface VideoEncoderSelection {
 export function shouldFallbackToSoftware(
     kind: VideoEncoderKind,
     failureDetails: string,
-    setupComplete: boolean,
+    videoPacketSeen: boolean,
     fallbackAttempted: boolean
 ): boolean {
-    if (kind === 'software' || setupComplete || fallbackAttempted) return false;
+    if (kind === 'software' || videoPacketSeen || fallbackAttempted) return false;
     return /nvenc|vaapi|cuda|hardware|failed to create.*device|error while opening encoder|error initializing output stream|access unit too large/i.test(failureDetails);
 }
 

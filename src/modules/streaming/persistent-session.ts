@@ -245,7 +245,7 @@ export class PersistentStream {
         const ffmpeg = prepared.promise as FfmpegProcess;
         const ffmpegLog: string[] = [];
         let ffmpegTailLogged = false;
-        let streamSetupComplete = false;
+        let videoPacketSeen = false;
         const logFfmpegTail = () => {
             if (ffmpegTailLogged || ffmpegLog.length === 0) return;
             ffmpegTailLogged = true;
@@ -295,8 +295,6 @@ export class PersistentStream {
 
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
-            streamSetupComplete = true;
-
             if (demuxed.audio) {
                 this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs(), this.videoStream?.firstFrameSent);
                 this.audioStream.reset();
@@ -326,6 +324,7 @@ export class PersistentStream {
             };
             this.source = source;
             source.video.on('data', () => {
+                videoPacketSeen = true;
                 const now = Date.now();
                 const gap = Math.max(0, now - source.lastVideoPacketAt);
                 source.videoPacketGapCount++;
@@ -379,6 +378,13 @@ export class PersistentStream {
             } catch {
                 // The aborted FFmpeg process is expected to fail.
             }
+            // A failure after demux setup can still leave pipes and a watchdog
+            // attached. Tear down that source before retrying or returning.
+            if (this.source?.abort === abort) {
+                await this.stopSource();
+            } else {
+                prepared.output.destroy();
+            }
             logFfmpegTail();
             const failureDetails = `${String(error)}\n${ffmpegLog.join('\n')}`;
             if (
@@ -386,7 +392,7 @@ export class PersistentStream {
                 shouldFallbackToSoftware(
                     this.options.encoderKind,
                     failureDetails,
-                    streamSetupComplete,
+                    videoPacketSeen,
                     this.softwareFallbackAttempted
                 )
             ) {
