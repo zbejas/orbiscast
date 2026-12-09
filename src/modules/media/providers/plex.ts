@@ -276,7 +276,7 @@ export class PlexProvider implements MediaProvider {
             index: stream.index,
             type: stream.type === 'audio' || stream.type === 'subtitle' ? stream.type : 'video',
             codec: stream.codec,
-            language: stream.language,
+            language: stream.language ?? stream.languageCode ?? stream.languageTag,
             displayTitle: stream.displayTitle ?? stream.title,
             default: stream.default,
             forced: stream.forced,
