@@ -31,7 +31,7 @@ The app runs in Docker on a home server or LAN host. One bot token and one user 
 - Zero required env vars. SQLite owns all configuration. Optional `PORT` override only.
 - Multiple paired IPTV sources, visibility filtering, EPG timeline, per-source refresh.
 - Multi-guild Discord commands with a per-guild role allowlist. An empty allowlist means Manage Server only.
-- Multiple Plex and Jellyfin sources, server-side transcoding, one shared on-demand queue, pause, resume, seek, live subtitle switching, saved Continue watching, next-episode autoplay, and Plex intro skipping.
+- Multiple Plex, Jellyfin, and Emby sources, server-side transcoding, one shared on-demand queue, pause, resume, seek, English audio-track preference when provider metadata allows, subtitle playback disabled by default, saved Continue watching, next-episode autoplay, and Plex intro skipping.
 - Media source management is a dedicated page with inline add, edit, connection test, library toggles, and removal.
 - Saved playback history with Continue watching on the Dashboard and Media page, and Resume from the last position.
 - Each media virtual channel joins Discord, plays a generated placeholder, then leaves after configurable idle and empty-channel timers.
