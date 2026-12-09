@@ -154,7 +154,7 @@ const mediaPlaySchema = playbackSchema
 const GUIDE_TIME_ZONE = 'America/New_York';
 
 function easternDayStart(day: string): number {
-    const [year, month, date] = day.split('-').map(Number);
+    const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
     const target = Date.UTC(year, month - 1, date);
     let instant = target;
     const formatter = new Intl.DateTimeFormat('en-US', {
@@ -165,7 +165,7 @@ function easternDayStart(day: string): number {
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const parts = Object.fromEntries(formatter.formatToParts(new Date(instant))
             .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
-        const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+        const represented = Date.UTC(Number(parts['year'] ?? 1970), Number(parts['month'] ?? 1) - 1, Number(parts['day'] ?? 1), Number(parts['hour'] ?? 0), Number(parts['minute'] ?? 0), Number(parts['second'] ?? 0));
         instant += target - represented;
     }
     return instant;
