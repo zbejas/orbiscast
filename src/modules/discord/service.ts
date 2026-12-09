@@ -71,7 +71,10 @@ function readEspnOdds(event: any): EspnOdds | null {
     if (competitors.length < 2) return null;
     const home = competitors.find((item: any) => item.homeAway === 'home') ?? competitors[0];
     const away = competitors.find((item: any) => item.homeAway === 'away') ?? competitors[1];
-    const odds = competition?.odds?.[0] ?? {};
+    const availableOdds = Array.isArray(competition?.odds) ? competition.odds : [];
+    const odds = availableOdds.find((entry: any) =>
+        entry?.pointSpread || entry?.overUnder !== undefined || entry?.moneyline
+    ) ?? availableOdds[0] ?? {};
     const pointSpread = odds.pointSpread ?? {};
     const homeSpread = pointSpread.home?.close?.line ?? pointSpread.home?.open?.line;
     const awaySpread = pointSpread.away?.close?.line ?? pointSpread.away?.open?.line;
@@ -97,11 +100,19 @@ function matchEspnEvent(events: unknown[], title: string): EspnOdds | null {
     const tokens = normalized.split(/\s+/).filter(token => token.length >= 3);
     const candidates = events.map((event: any) => {
         const competition = event?.competitions?.[0];
-        const names = (competition?.competitors ?? []).flatMap((item: any) => [
-            item.team?.displayName, item.team?.shortDisplayName, item.team?.abbreviation
-        ]).filter(Boolean).map((value: string) => String(value).toLowerCase());
-        const matched = names.filter((name: string) => normalized.includes(name) || name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word)));
-        return { event, score: matched.length };
+        const competitors = competition?.competitors ?? [];
+        const matchedTeams = competitors.filter((competitor: any) => {
+            const names = [
+                competitor.team?.displayName,
+                competitor.team?.shortDisplayName,
+                competitor.team?.abbreviation,
+            ].filter(Boolean).map((value: string) => String(value).toLowerCase());
+            return names.some((name: string) =>
+                normalized.includes(name) ||
+                name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word))
+            );
+        });
+        return { event, score: matchedTeams.length };
     }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
     return candidates[0] ? readEspnOdds(candidates[0].event) : null;
 }
