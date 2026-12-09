@@ -1,5 +1,6 @@
-import { promises as fs } from 'fs';
-import { parseStringPromise } from 'xml2js';
+import { createReadStream, promises as fs } from 'fs';
+import { createRequire } from 'node:module';
+import { pipeline } from 'node:stream/promises';
 import { getLogger } from '../../../utils/logger';
 import { parseDate } from '../utils';
 import type { ChannelEntry, ProgrammeEntry } from '../../../interfaces/iptv';
@@ -20,69 +21,122 @@ export interface ParsedXMLTV {
  * @param filePath - Path to the XMLTV file
  * @returns Object containing arrays of channels and programmes
  */
+type XmlNode = Record<string, any>;
+type SaxTag = { name: string; attributes: Record<string, unknown> };
+type SaxParser = NodeJS.ReadWriteStream & {
+    on(event: string, listener: (...args: any[]) => void): this;
+};
+
+const sax = createRequire(join(process.cwd(), 'package.json'))('sax') as {
+    createStream(strict: boolean, options?: Record<string, unknown>): SaxParser;
+};
+
+/**
+ * Reads XMLTV incrementally. Only one channel/programme element is assembled
+ * at a time; the complete source string and complete XML document tree are
+ * never held in memory together.
+ */
 export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     const output: ParsedXMLTV = { channels: [], programmes: [] };
+    const programmeNodes: XmlNode[] = [];
+    const parser = sax.createStream(true, { trim: false, normalize: false });
+    let sawTvRoot = false;
+    let currentKind: 'channel' | 'programme' | null = null;
+    let currentNode: XmlNode | null = null;
+    let currentChild: { name: string; attributes: Record<string, string>; text: string } | null = null;
 
-    const fileContent = await fs.readFile(filePath, 'utf8');
-    logger.debug(`Loaded XMLTV file: ${fileContent.length} bytes`);
-
-    const xmlData = await parseStringPromise(fileContent).catch((err) => {
-        logger.error(`XML parsing failed: ${err}`);
-        return null;
+    parser.on('opentag', (tag: SaxTag) => {
+        const name = tag.name.toLowerCase();
+        const attributes = Object.fromEntries(
+            Object.entries(tag.attributes ?? {}).map(([key, value]) => [
+                key,
+                typeof value === 'object' && value !== null && 'value' in value
+                    ? String((value as { value: unknown }).value)
+                    : String(value),
+            ])
+        );
+        if (name === 'tv') {
+            sawTvRoot = true;
+            return;
+        }
+        if (name === 'channel' || name === 'programme') {
+            currentKind = name;
+            currentNode = { $: attributes };
+            currentChild = null;
+            return;
+        }
+        if (currentNode && !currentChild) {
+            currentChild = { name, attributes, text: '' };
+        }
     });
 
-    if (!xmlData?.tv) {
+    const appendText = (value: string) => {
+        if (currentChild) currentChild.text += value;
+    };
+    parser.on('text', appendText);
+    parser.on('cdata', appendText);
+
+    parser.on('closetag', (rawName: string) => {
+        const name = rawName.toLowerCase();
+        if (!currentNode || !currentKind) return;
+        if (currentChild && name === currentChild.name) {
+            const child = Object.keys(currentChild.attributes).length > 0
+                ? { $: currentChild.attributes, ...(currentChild.text ? { _: currentChild.text } : {}) }
+                : currentChild.text;
+            (currentNode[currentChild.name] ??= []).push(child);
+            currentChild = null;
+            return;
+        }
+        if (name === currentKind) {
+            if (currentKind === 'channel') {
+                try {
+                    output.channels.push(extractChannelData(currentNode));
+                } catch (error) {
+                    logger.error(`Channel extraction failed for "${currentNode.$?.id || 'unknown'}": ${error}`);
+                }
+            } else {
+                programmeNodes.push(currentNode);
+            }
+            currentKind = null;
+            currentNode = null;
+            currentChild = null;
+        }
+    });
+
+    try {
+        const stats = await fs.stat(filePath);
+        logger.debug(`Streaming XMLTV file: ${stats.size} bytes`);
+        await pipeline(createReadStream(filePath), parser);
+    } catch (error) {
+        logger.error(`XMLTV streaming parse failed: ${error}`);
+        return output;
+    }
+
+    if (!sawTvRoot) {
         logger.error('Invalid XMLTV structure detected');
         return output;
     }
 
-    // Process channels if available
-    const channelList = xmlData.tv.channel || [];
-    if (channelList.length > 0) {
-        logger.info(`Processing ${channelList.length} channel entries`);
+    logger.info(`Processing ${output.channels.length} channel entries`);
+    logger.info(`Processing ${programmeNodes.length} programme entries`);
 
-        channelList.forEach((channelNode: any) => {
-            try {
-                output.channels.push(extractChannelData(channelNode));
-            } catch (err) {
-                const channelId = channelNode.$?.id || 'unknown';
-                logger.error(`Channel extraction failed for "${channelId}": ${err}`);
-            }
-        });
-    }
-
-    // Build channel name map for title cleanup
     const channelNameMap = new Map<string, string>();
-    output.channels.forEach(ch => {
-        if (ch.tvg_id && ch.tvg_name) {
-            channelNameMap.set(ch.tvg_id, ch.tvg_name);
-        }
-    });
-
-    // Process programmes if available
-    const programmeList = xmlData.tv.programme || [];
-    if (programmeList.length > 0) {
-        logger.info(`Processing ${programmeList.length} programme entries`);
-
-        programmeList.forEach((programmeNode: any) => {
-            try {
-                output.programmes.push(buildProgrammeEntry(programmeNode, channelNameMap));
-            } catch (err) {
-                const programmeTitle = extractTextContent(programmeNode['title']?.[0]) || 'unknown';
-                logger.error(`Programme extraction failed for "${programmeTitle}": ${err}`);
-            }
-        });
-
-        if (output.programmes.length > 0) {
-            logProgrammeStatistics(output.programmes);
+    for (const channel of output.channels) {
+        if (channel.tvg_id && channel.tvg_name) {
+            channelNameMap.set(channel.tvg_id, channel.tvg_name);
         }
     }
 
-    // Trigger memory cleanup for large data processing
-    if (typeof global.gc === 'function') {
-        global.gc();
+    for (const programmeNode of programmeNodes) {
+        try {
+            output.programmes.push(buildProgrammeEntry(programmeNode, channelNameMap));
+        } catch (error) {
+            const title = extractTextContent(programmeNode['title']?.[0]) || 'unknown';
+            logger.error(`Programme extraction failed for "${title}": ${error}`);
+        }
     }
 
+    if (output.programmes.length > 0) logProgrammeStatistics(output.programmes);
     return output;
 }
 
