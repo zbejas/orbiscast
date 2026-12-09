@@ -39,6 +39,26 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
+function scrollTimelineMarkerIntoView(
+    viewport: HTMLElement,
+    behavior: ScrollBehavior,
+    alignment: number
+): void {
+    const marker = viewport.querySelector<HTMLElement>('.oc-epg-now');
+    if (!marker) return;
+
+    const viewportRect = viewport.getBoundingClientRect();
+    const markerRect = marker.getBoundingClientRect();
+    const markerCenter = markerRect.left + markerRect.width / 2;
+    const markerOffset = markerCenter - viewportRect.left;
+    const target = viewport.scrollLeft + markerOffset - viewport.clientWidth * alignment;
+
+    viewport.scrollTo({
+        left: Math.max(0, Math.min(target, viewport.scrollWidth - viewport.clientWidth)),
+        behavior,
+    });
+}
+
 function programmeAt(programmes: ProgrammeDto[], timestamp: number): ProgrammeDto | undefined {
     return programmes.find((programme) => programme.start <= timestamp && programme.stop > timestamp);
 }
@@ -137,15 +157,11 @@ export function GuidePanel() {
         if (!guide.data || !isToday || viewMode !== 'timeline') return;
         const frame = window.requestAnimationFrame(() => {
             const viewport = epgScrollRef.current;
-            const scroller = viewport?.firstElementChild as HTMLElement | null;
-            if (!viewport || !scroller) return;
-            const channelWidth = scroller.querySelector('.oc-epg-channel')?.getBoundingClientRect().width ?? 160;
-            const timelineWidth = Math.max(0, scroller.scrollWidth - channelWidth);
-            const currentOffset = channelWidth + timelineWidth * clamp((Date.now() - dayStart) / (dayEnd - dayStart), 0, 1);
-            viewport.scrollTo({ left: Math.max(0, currentOffset - viewport.clientWidth * 0.35), behavior: 'auto' });
+            if (!viewport) return;
+            scrollTimelineMarkerIntoView(viewport, 'auto', 0.4);
         });
         return () => window.cancelAnimationFrame(frame);
-    }, [day, dayStart, dayEnd, guide.data, isToday, viewMode]);
+    }, [day, guide.data, isToday, viewMode]);
 
     const programmesByChannel = useMemo(() => {
         const map = new Map<string, ProgrammeDto[]>();
@@ -181,16 +197,8 @@ export function GuidePanel() {
 
     const jumpTimelineToNow = () => {
         const viewport = epgScrollRef.current;
-        const scroller = viewport?.firstElementChild as HTMLElement | null;
-        if (!viewport || !scroller) return;
-        const channelWidth = scroller.querySelector('.oc-epg-channel')?.getBoundingClientRect().width ?? 208;
-        const timelineWidth = Math.max(0, scroller.scrollWidth - channelWidth);
-        const ratio = clamp((now - dayStart) / (dayEnd - dayStart), 0, 1);
-        const currentOffset = channelWidth + timelineWidth * ratio;
-        viewport.scrollTo({
-            left: Math.max(0, currentOffset - viewport.clientWidth * 0.4),
-            behavior: 'smooth',
-        });
+        if (!viewport) return;
+        scrollTimelineMarkerIntoView(viewport, 'smooth', 0.4);
     };
 
     const dayLabel = (() => {
