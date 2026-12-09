@@ -23,7 +23,8 @@ import type {
 
 /** Emby requires an explicit output container for stream-copy remux URLs. */
 function embyStreamContainer(container: string | null | undefined): string {
-    const normalized = (container ?? '').trim().toLowerCase().replace(/^\\./, '');
+    const raw = (container ?? '').trim().toLowerCase();
+    const normalized = raw.startsWith('.') ? raw.slice(1) : raw;
     const aliases: Record<string, string> = { matroska: 'mkv', mpegts: 'ts', mpeg: 'mpeg', mpeg2ts: 'm2ts', quicktime: 'mov' };
     const candidate = aliases[normalized] ?? normalized;
     const supported = new Set(['mp4', 'mkv', 'asf', 'ogv', 'ts', 'webm', 'wmv', 'm4v', 'mpeg', 'avi', 'm2ts', 'mov']);
