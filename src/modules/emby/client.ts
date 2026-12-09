@@ -98,6 +98,8 @@ export interface EmbyItem {
 /** A normalized Emby item with media streams. */
 export interface EmbyItemDetail extends EmbyItem {
     mediaSourceId: string | null;
+    /** Original media container reported by Emby (e.g. mkv, mp4). */
+    container?: string | null;
     mediaPath: string | null;
     partId: string | null;
     showItemId: string | null;
