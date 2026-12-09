@@ -86,7 +86,6 @@ interface SettingsForm {
     defaultStreamTimeout: string;
     announcePlaybackStarts: boolean;
     announcementChannelId: string;
-    subtitlePlaybackEnabled: boolean;
     ffmpegProfile: SettingsDto['stream']['ffmpegProfile'];
     ffmpegMediaProfile: SettingsDto['stream']['ffmpegMediaProfile'];
     playback: SettingsDto['playback'];
@@ -116,7 +115,6 @@ function toForm(settings: SettingsDto): SettingsForm {
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
         announcePlaybackStarts: settings.stream.announcePlaybackStarts,
         announcementChannelId: settings.stream.announcementChannelId,
-        subtitlePlaybackEnabled: settings.stream.subtitlePlaybackEnabled,
         ffmpegProfile: settings.stream.ffmpegProfile,
         ffmpegMediaProfile: settings.stream.ffmpegMediaProfile,
         playback: settings.playback,
@@ -144,7 +142,6 @@ function toDto(
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
             announcePlaybackStarts: form.announcePlaybackStarts,
             announcementChannelId: form.announcementChannelId.trim(),
-            subtitlePlaybackEnabled: form.subtitlePlaybackEnabled,
             ffmpegProfile: form.ffmpegProfile,
             ffmpegMediaProfile: form.ffmpegMediaProfile,
         },
@@ -639,12 +636,6 @@ export default function SettingsPage() {
                                 </div>
                             </div>
                             <div className="mt-5 space-y-4 rounded-[20px] bg-bg/30 p-4">
-                                <Switch
-                                    checked={form.subtitlePlaybackEnabled}
-                                    onChange={(event) => updateField('subtitlePlaybackEnabled', event.target.checked)}
-                                    label="Enable subtitle playback"
-                                    description="Allow movie and episode subtitles to be burned into the Discord video stream. When disabled, subtitle controls on the Media page are greyed out and any active subtitle track is turned off."
-                                />
                                 <Switch
                                     checked={form.announcePlaybackStarts}
                                     onChange={(event) => updateField('announcePlaybackStarts', event.target.checked)}
