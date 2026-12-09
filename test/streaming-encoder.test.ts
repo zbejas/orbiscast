@@ -41,7 +41,7 @@ describe('automatic video encoder selection', () => {
 
     it('refuses an unverified libx264 fallback by default', async () => {
         const probe = vi.fn(async () => false);
-        await expect(selectVideoEncoder('smooth', 'auto', probe, async () => false)).rejects.toThrow(/OpenH264/);
+        await expect(selectVideoEncoder('smooth', 'auto', probe, async () => false)).rejects.toThrow(/openh264/i);
     });
 
     it('allows libx264 only when the emergency override is explicitly enabled', async () => {
