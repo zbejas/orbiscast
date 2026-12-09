@@ -12,6 +12,7 @@ import {
     plexLibraries,
     plexQueueItems,
     programmes,
+    programmeRefreshStage,
 } from './schema';
 import type {
     ChannelDto,
@@ -286,6 +287,20 @@ export function replaceSourceChannels(
     sourceId: number,
     input: ChannelInput[]
 ): { seen: number; removed: number } {
+    const existingChannels = db.select().from(channels).where(eq(channels.sourceId, sourceId)).all();
+    const existingByKey = new Map(existingChannels.map(channel => [channel.stableKey, channel]));
+    const unchanged = existingChannels.length === input.length && input.every(channel => {
+        const existing = existingByKey.get(channel.stableKey);
+        return Boolean(existing)
+            && existing!.tvgId === (channel.tvgId ?? null)
+            && existing!.name === channel.name
+            && existing!.logo === (channel.logo ?? null)
+            && existing!.groupTitle === (channel.groupTitle ?? null)
+            && existing!.streamUrl === channel.streamUrl
+            && existing!.country === (channel.country ?? null);
+    });
+    if (unchanged) return { seen: input.length, removed: 0 };
+
     const now = Date.now();
     const maxRow = db
         .select({ max: sql<number | null>`max(${channels.lastSeenAt})` })
@@ -732,46 +747,107 @@ export function listVisibleChannels(db: Db, limit = 1000) {
  * @param input - Parsed programmes
  * @returns Number of inserted rows
  */
-export function replaceSourceProgrammes(db: Db, sourceId: number, input: ProgrammeInput[]): number {
-    const now = Date.now();
-    const chunkSize = 500;
-
-    return db.transaction(tx => {
-        tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
-
-        let inserted = 0;
-        for (let index = 0; index < input.length; index += chunkSize) {
-            const chunk = input.slice(index, index + chunkSize);
-            if (chunk.length === 0) continue;
-            tx.insert(programmes)
-                .values(
-                    chunk.map(programme => ({
-                        sourceId,
-                        channelTvgId: programme.channelTvgId,
-                        start: programme.start,
-                        stop: programme.stop,
-                        startTimestamp: programme.startTimestamp,
-                        stopTimestamp: programme.stopTimestamp,
-                        title: programme.title,
-                        description: programme.description ?? '',
-                        category: programme.category ?? '',
-                        subtitle: programme.subtitle ?? null,
-                        episodeNum: programme.episodeNum ?? null,
-                        season: programme.season ?? null,
-                        episode: programme.episode ?? null,
-                        icon: programme.icon ?? null,
-                        image: programme.image ?? null,
-                        date: programme.date ?? null,
-                        previouslyShown: programme.previouslyShown ?? null,
-                        createdAt: now,
-                    }))
-                )
-                .run();
-            inserted += chunk.length;
-        }
-
-        return inserted;
+export async function replaceSourceProgrammes(db: Db, sourceId: number, input: ProgrammeInput[]): Promise<number> {
+    const existingProgrammes = db.select().from(programmes).where(eq(programmes.sourceId, sourceId)).all();
+    const byProgrammeKey = new Map<string, typeof existingProgrammes>();
+    for (const existing of existingProgrammes) {
+        const key = `${existing.channelTvgId}\\u0000${existing.startTimestamp}\\u0000${existing.stopTimestamp}`;
+        const matches = byProgrammeKey.get(key) ?? [];
+        matches.push(existing);
+        byProgrammeKey.set(key, matches);
+    }
+    const unchanged = existingProgrammes.length === input.length && input.every(programme => {
+        const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
+        const existing = byProgrammeKey.get(key)?.shift();
+        return Boolean(existing)
+            && existing!.start === programme.start
+            && existing!.stop === programme.stop
+            && existing!.title === programme.title
+            && existing!.description === (programme.description ?? '')
+            && existing!.category === (programme.category ?? '')
+            && existing!.subtitle === (programme.subtitle ?? null)
+            && existing!.episodeNum === (programme.episodeNum ?? null)
+            && existing!.season === (programme.season ?? null)
+            && existing!.episode === (programme.episode ?? null)
+            && existing!.icon === (programme.icon ?? null)
+            && existing!.image === (programme.image ?? null)
+            && existing!.date === (programme.date ?? null)
+            && existing!.previouslyShown === (programme.previouslyShown ?? null);
     });
+    if (unchanged) return input.length;
+
+    // A TEMP table is connection-local and requires no persistent migration.
+    // The existing guide remains queryable while replacement rows are staged.
+    db.run(sql.raw(`CREATE TEMP TABLE IF NOT EXISTS programme_refresh_stage (
+        source_id INTEGER NOT NULL,
+        channel_tvg_id TEXT NOT NULL,
+        start TEXT NOT NULL,
+        stop TEXT NOT NULL,
+        start_timestamp INTEGER NOT NULL,
+        stop_timestamp INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        subtitle TEXT,
+        episode_num TEXT,
+        season INTEGER,
+        episode INTEGER,
+        icon TEXT,
+        image TEXT,
+        date TEXT,
+        previously_shown INTEGER,
+        created_at INTEGER NOT NULL
+    )`));
+    db.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
+
+    const now = Date.now();
+    const chunkSize = 400;
+    for (let index = 0; index < input.length; index += chunkSize) {
+        const chunk = input.slice(index, index + chunkSize);
+        if (chunk.length > 0) {
+            db.insert(programmeRefreshStage)
+                .values(chunk.map(programme => ({
+                    sourceId,
+                    channelTvgId: programme.channelTvgId,
+                    start: programme.start,
+                    stop: programme.stop,
+                    startTimestamp: programme.startTimestamp,
+                    stopTimestamp: programme.stopTimestamp,
+                    title: programme.title,
+                    description: programme.description ?? '',
+                    category: programme.category ?? '',
+                    subtitle: programme.subtitle ?? null,
+                    episodeNum: programme.episodeNum ?? null,
+                    season: programme.season ?? null,
+                    episode: programme.episode ?? null,
+                    icon: programme.icon ?? null,
+                    image: programme.image ?? null,
+                    date: programme.date ?? null,
+                    previouslyShown: programme.previouslyShown ?? null,
+                    createdAt: now,
+                })))
+                .run();
+        }
+        // Let Discord voice and FFmpeg supervision callbacks run between
+        // bounded database batches instead of monopolizing the Node event loop.
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+
+    db.transaction(tx => {
+        tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
+        tx.run(sql`INSERT INTO programmes (
+            source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+            title, description, category, subtitle, episode_num, season, episode,
+            icon, image, date, previously_shown, created_at
+        )
+        SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+            title, description, category, subtitle, episode_num, season, episode,
+            icon, image, date, previously_shown, created_at
+        FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
+        tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
+    });
+
+    return input.length;
 }
 
 /**

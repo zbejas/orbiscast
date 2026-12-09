@@ -245,14 +245,17 @@ function buildProgrammeEntry(programme: XmlNode): ProgrammeEntry {
     let title = extractTextContent(programme['title']?.[0]);
 
     const description = extractTextContent(programme['desc']?.[0]);
-    const category = extractTextContent(programme['category']?.[0]);
+    const category = (programme['category'] ?? [])
+        .map((entry: unknown) => extractTextContent(entry))
+        .filter(Boolean)
+        .join(' / ');
     const subtitle = extractTextContent(programme['sub-title']?.[0]);
     const airDate = extractTextContent(programme['date']?.[0]);
-    const image = extractTextContent(programme['image']?.[0]);
+    const image = extractImageUrl(programme['image']?.[0]);
 
     // Extract structured data
     const episodeInfo = extractEpisodeInfo(programme['episode-num']);
-    const icon = programme['icon']?.[0]?.$?.src || '';
+    const icon = extractImageUrl(programme['icon']?.[0]);
     const isRerun = programme['previously-shown'] !== undefined;
 
     // Extract timing information
@@ -291,6 +294,16 @@ function buildProgrammeEntry(programme: XmlNode): ProgrammeEntry {
         previously_shown: isRerun,
         created_at: new Date().toISOString(),
     };
+}
+
+/**
+ * Reads artwork URLs from XMLTV elements, which commonly store URLs in src attributes.
+ */
+function extractImageUrl(element: any): string {
+    if (!element) return '';
+    if (typeof element === 'string') return element.trim();
+    const source = element.$?.src ?? element.src ?? element._;
+    return typeof source === 'string' ? source.trim() : '';
 }
 
 /**

@@ -232,7 +232,7 @@ describe('API', () => {
 
         const day = '2026-02-03';
         const start = Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000);
-        replaceSourceProgrammes(connection.db, source.body.id, [
+        await replaceSourceProgrammes(connection.db, source.body.id, [
             {
                 channelTvgId: 'alpha',
                 start: '20260203120000 +0000',
@@ -246,7 +246,8 @@ describe('API', () => {
         ]);
 
         const guide = await request(app).get(`/api/guide?day=${day}`).expect(200);
-        expect(guide.body.dayStart).toBe(new Date(`${day}T00:00:00`).getTime());
+        expect(guide.body.dayStart).toBe(Date.UTC(2026, 1, 3, 5));
+        expect(guide.body.dayEnd).toBe(Date.UTC(2026, 1, 4, 5));
         expect(guide.body.channels).toHaveLength(1);
         expect(guide.body.channels[0].name).toBe('Alpha');
         expect(guide.body.programmes).toHaveLength(1);
@@ -280,7 +281,7 @@ describe('API', () => {
             .expect(200);
 
         const now = Math.floor(Date.now() / 1000);
-        replaceSourceProgrammes(connection.db, source.body.id, [
+        await replaceSourceProgrammes(connection.db, source.body.id, [
             {
                 channelTvgId: 'alpha',
                 start: '20260101120000 +0000',

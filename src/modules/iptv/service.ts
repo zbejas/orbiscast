@@ -193,7 +193,7 @@ export class IptvService {
             throw new Error('Playlist download failed');
         }
 
-        const playlistChannels = parsePlaylist(playlist.toString('utf8'));
+        const playlistChannels = await parsePlaylistYielding(playlist.toString('utf8'));
         if (playlistChannels.length === 0) {
             throw new Error('Playlist contained no channels');
         }
@@ -239,7 +239,7 @@ export class IptvService {
         );
 
         if (xmltvUrl && programmes.length > 0) {
-            const inserted = replaceSourceProgrammes(this.db, sourceId, programmes);
+            const inserted = await replaceSourceProgrammes(this.db, sourceId, programmes);
             logger.info(`Source ${sourceId}: ${inserted} programmes stored`);
             pruneProgrammes(this.db, Math.floor(Date.now() / 1000) - PROGRAMME_RETENTION_DAYS * 86400);
         }
@@ -248,6 +248,40 @@ export class IptvService {
             logger.debug(`Forced refresh for source ${sourceId}`);
         }
     }
+}
+
+/**
+ * Parses large playlists in bounded batches so refresh work yields to the
+ * Discord voice and playback supervision event loop.
+ */
+async function parsePlaylistYielding(content: string): Promise<ChannelEntry[]> {
+    const result: ChannelEntry[] = [];
+    let current: ChannelEntry | null = null;
+    let offset = 0;
+    let lineCount = 0;
+
+    while (offset < content.length) {
+        const newline = content.indexOf('\n', offset);
+        const end = newline === -1 ? content.length : newline;
+        const line = content.slice(offset, end).trim();
+        offset = newline === -1 ? content.length : newline + 1;
+
+        if (line.startsWith('#EXTINF:')) {
+            current = fromPlaylistLine(line);
+        } else if (line && !line.startsWith('#') && current) {
+            current.url = line;
+            current.created_at = new Date().toISOString();
+            result.push(current);
+            current = null;
+        }
+
+        lineCount += 1;
+        if (lineCount % 8192 === 0) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+        }
+    }
+
+    return result;
 }
 
 /**

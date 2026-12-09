@@ -27,6 +27,7 @@ interface PosterProps {
     src?: string | null;
     className?: string;
     showTitle?: boolean;
+    imageFit?: 'cover' | 'contain';
 }
 
 /**
@@ -34,7 +35,7 @@ interface PosterProps {
  * to the authored abstract art when the source is missing or fails. The tile
  * is decorative because the title is always present as text next to it.
  */
-export function Poster({ title, seed, src, className, showTitle = true }: PosterProps) {
+export function Poster({ title, seed, src, className, showTitle = true, imageFit = 'cover' }: PosterProps) {
     const hash = hashSeed(seed ?? title);
     const [background, accent, ink] = PALETTES[hash % PALETTES.length];
     const variant = hash % 6;
@@ -46,7 +47,7 @@ export function Poster({ title, seed, src, className, showTitle = true }: Poster
         <div className={cn('oc-poster', className)} style={style} aria-hidden="true">
             {showImage ? (
                 <img
-                    className="oc-poster-image"
+                    className={cn('oc-poster-image', imageFit === 'contain' && 'oc-poster-image-contain')}
                     src={src ?? undefined}
                     alt=""
                     loading="lazy"

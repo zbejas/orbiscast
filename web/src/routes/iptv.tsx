@@ -16,15 +16,11 @@ const TABS: Array<{ id: IptvTab; label: string; icon: LucideIcon }> = [
 export default function IptvPage() {
     usePageTitle('IPTV');
     const [searchParams, setSearchParams] = useSearchParams();
-    const tab: IptvTab = searchParams.get('tab') === 'guide' ? 'guide' : 'sources';
+    const tab: IptvTab = searchParams.get('tab') === 'sources' ? 'sources' : 'guide';
 
     const selectTab = (next: IptvTab) => {
         const params = new URLSearchParams(searchParams);
-        if (next === 'sources') {
-            params.delete('tab');
-        } else {
-            params.set('tab', next);
-        }
+        params.set('tab', next);
         setSearchParams(params);
     };
 
