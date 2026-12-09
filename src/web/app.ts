@@ -544,6 +544,8 @@ export function createApp(services: AppServices) {
                 start: row.startTimestamp * 1000,
                 stop: row.stopTimestamp * 1000,
                 category: row.category || null,
+                icon: row.icon || null,
+                image: row.image || null,
             })),
         });
     });
