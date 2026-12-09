@@ -189,6 +189,7 @@ describe('buildTranscodeUrl', () => {
         expect(params.get('subtitles')).toBe('burn');
         expect(params.get('subtitleStreamID')).toBe('4003');
         expect(params.get('subtitleSize')).toBe('100');
+        expect(params.has('audioStreamID')).toBe(false);
         expect(params.get('videoResolution')).toBe('1920x1080');
         expect(params.get('videoBitrate')).toBe('8000');
         expect(params.get('maxVideoBitrate')).toBe('8000');
@@ -196,6 +197,11 @@ describe('buildTranscodeUrl', () => {
         expect(params.get('session')).toBe('session-1');
         expect(params.get('X-Plex-Client-Identifier')).toBe('client-1');
         expect(params.get('X-Plex-Token')).toBe('fixture-token');
+    });
+
+    it('includes an explicitly selected English audio stream when provided', () => {
+        const url = new URL(buildTranscodeUrl({ ...baseTranscodeOptions, audioStreamId: 702 }));
+        expect(url.searchParams.get('audioStreamID')).toBe('702');
     });
 
     it('disables subtitles when no subtitle stream is selected', () => {
