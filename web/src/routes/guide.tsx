@@ -287,7 +287,7 @@ export function GuidePanel() {
                         <section className={cn("overflow-hidden rounded-[28px] border border-border/60 bg-surface", viewMode !== "now" && "hidden")}>
                             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                                 <h2 className="text-sm font-semibold text-text">Now and next</h2>
-                                <span className="text-[11px] text-text-muted">{channels.length} channels</span>
+                                <span className="text-[11px] text-text-muted">{visibleChannels.length} channels</span>
                             </div>
                             <ul className="divide-y divide-border">
                                 {visibleChannels.map((channel) => {
@@ -329,6 +329,9 @@ export function GuidePanel() {
                                                         <span className="block text-[11px] text-text-muted">
                                                             {guideTimeRange(current.start, current.stop)}
                                                         </span>
+                                                        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-border">
+                                                            <span className="block h-full rounded-full bg-live" style={{ width: `${clamp(((now - current.start) / (current.stop - current.start)) * 100, 0, 100)}%` }} />
+                                                        </span>
                                                     </span>
                                                     <ChevronRight
                                                         size={14}
@@ -342,17 +345,17 @@ export function GuidePanel() {
                                                 </p>
                                             )}
                                             {next ? (
-                                                <div className="mt-1.5 flex items-center gap-2 px-2.5 py-1">
-                                                    <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-                                                        Next
-                                                    </span>
-                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">
-                                                        {next.title}
-                                                    </span>
-                                                    <span className="shrink-0 font-mono text-[11px] text-text-faint">
-                                                        {guideTime(next.start)}
-                                                    </span>
-                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelected({ programme: next, channelId: channel.id, channelName: channel.name })}
+                                                    className="mt-1.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left hover:bg-white/5"
+                                                    aria-label={`View ${next.title}, next on ${channel.name}`}
+                                                >
+                                                    <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">Next</span>
+                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{next.title}</span>
+                                                    <span className="shrink-0 font-mono text-[11px] text-text-faint">{guideTime(next.start)}</span>
+                                                    <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-faint" />
+                                                </button>
                                             ) : null}
                                         </li>
                                     );
