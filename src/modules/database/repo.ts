@@ -845,7 +845,7 @@ export async function replaceSourceProgrammes(db: Db, sourceId: number, input: P
             icon, image, date, previously_shown, created_at
         FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
         tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
-    })();
+    });
 
     return input.length;
 }
