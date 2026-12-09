@@ -79,14 +79,14 @@ function MetaItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactN
     );
 }
 
-function PosterSlot({ playback, programme }: { playback: PlaybackStateDto; programme?: ProgrammeDto }) {
+function PosterSlot({ playback, programme, channelLogo }: { playback: PlaybackStateDto; programme?: ProgrammeDto; channelLogo?: string | null }) {
     if (playback.mode === 'iptv') {
         return (
             <div className="relative w-[96px] shrink-0 sm:w-[132px]">
                 <Poster
                     title={programme?.title ?? playback.title ?? 'Live TV'}
                     seed={programme?.title ?? playback.title ?? 'live'}
-                    src={programme?.image ?? programme?.icon ?? undefined}
+                    src={programme?.image ?? programme?.icon ?? channelLogo ?? undefined}
                     showTitle={false}
                     className="rounded-[20px] border border-live/25"
                 />
@@ -284,7 +284,7 @@ function LivePlaybackCard() {
 
             <div className="p-5 sm:p-6">
                 <div className="flex flex-col items-start gap-5 min-[460px]:flex-row">
-                    <PosterSlot playback={state} programme={currentProgramme} />
+                    <PosterSlot playback={state} programme={currentProgramme} channelLogo={activeGuideChannel?.logo} />
                     <div className="min-w-0 flex-1">
                         {state.mode === 'idle' ? (
                             <>
