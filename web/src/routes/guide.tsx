@@ -134,7 +134,11 @@ export function GuidePanel() {
             const current = programmeAt(programmes, now);
             const next = programmeAfter(programmes, current, now);
             return [channel.name, channel.group ?? '', current?.title ?? '', next?.title ?? '']
-                .some((value) => value.toLocaleLowerCase().includes(term));
+                .some((value) => value.toLocaleLowerCase().includes(term))
+                || programmes.some((programme) =>
+                    programme.title.toLocaleLowerCase().includes(term)
+                    || programme.category?.toLocaleLowerCase().includes(term)
+                );
         });
     }, [channels, selectedGroup, search, programmesByChannel, now]);
 
