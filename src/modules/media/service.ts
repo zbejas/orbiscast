@@ -156,6 +156,12 @@ export class MediaService implements MediaPlaybackProvider {
             void this.checkIntroMarker();
         }, 2_000);
         this.introTimer.unref();
+        this.events.on('settings', () => {
+            const current = this.current;
+            if (!this.settings.getStream().subtitlePlaybackEnabled && current && current.subtitleStreamIndex !== null) {
+                void this.disableActiveSubtitles();
+            }
+        });
     }
 
     /**
@@ -719,6 +725,24 @@ export class MediaService implements MediaPlaybackProvider {
         return current ? this.toDetailDto(current.sourceId, current.detail) : null;
     }
 
+    private async disableActiveSubtitles(): Promise<void> {
+        for (let attempt = 0; attempt < 50; attempt++) {
+            const current = this.current;
+            if (!current || current.subtitleStreamIndex === null || this.settings.getStream().subtitlePlaybackEnabled) {
+                return;
+            }
+            if (!this.restartInFlight) {
+                const result = await this.setSubtitleMode('off');
+                if (!result.ok && this.current && this.current.subtitleStreamIndex !== null) {
+                    logger.warn('Could not immediately disable the active subtitle track after the setting was turned off');
+                }
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        logger.warn('Timed out waiting to disable the active subtitle track after the setting was turned off');
+    }
+
     /**
      * Switches the active subtitle track without recreating the Discord stream.
      * The provider source is rebuilt at the current position.
@@ -729,6 +753,9 @@ export class MediaService implements MediaPlaybackProvider {
         const current = this.current;
         if (!current) {
             return { ok: false, message: 'Media playback is not active.' };
+        }
+        if (mode !== 'off' && !this.settings.getStream().subtitlePlaybackEnabled) {
+            return { ok: false, message: 'Subtitle playback is disabled in Settings.' };
         }
 
         if (this.restartInFlight) {
@@ -1575,7 +1602,14 @@ export class MediaService implements MediaPlaybackProvider {
             return;
         }
         const quality = queueItem.quality;
-        const subtitleStreamIndex = resolveSubtitleStreamIndex(detail.streams, queueItem.subtitleMode);
+        const subtitlesEnabled = this.settings.getStream().subtitlePlaybackEnabled;
+        if (!subtitlesEnabled && String(queueItem.subtitleMode) !== 'off') {
+            queueItem.subtitleMode = 'off';
+            setMediaQueueSubtitleMode(this.db, queueItem.id, 'off');
+        }
+        const subtitleStreamIndex = subtitlesEnabled
+            ? resolveSubtitleStreamIndex(detail.streams, queueItem.subtitleMode)
+            : null;
         const sessionId = randomUUID();
         let resumeMs = startOver
             ? 0
