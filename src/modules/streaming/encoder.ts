@@ -62,7 +62,7 @@ export async function selectVideoEncoder(
     }
 
     const useOpenH264 = await softwareProbePromise;
-    const softwareCodec = useOpenH264 ? 'libopenh264' : allowLibX264Fallback ? 'libx264' : undefined;
+    const softwareCodec = useOpenH264 ? 'libopenh264' : allowLibx264Fallback ? 'libx264' : undefined;
     if (selected === 'software' && !softwareCodec) {
         throw new Error(
             'No Discord-safe software H.264 encoder is available. Install FFmpeg with a working libopenh264 encoder, or explicitly set ORBISCAST_ALLOW_LIBX264_FALLBACK=1 to use the unverified libx264 fallback.'
