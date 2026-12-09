@@ -10,10 +10,9 @@ import type { MediaStream } from './types';
  */
 export function resolveSubtitleStreamIndex(
     streams: MediaStream[],
-    mode: string | number,
-    enabled = true
+    mode: string | number
 ): number | null {
-    if (!enabled || mode === 'off') return null;
+    if (mode === 'off') return null;
 
     const candidates = streams.filter(
         (stream): stream is MediaStream & { index: number } =>

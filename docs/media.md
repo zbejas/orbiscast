@@ -120,8 +120,6 @@ Plex also persists the choice on the media part. `PlexProvider.preparePlayback` 
 
 Jellyfin uses `SubtitleStreamIndex` plus `SubtitleMethod=Encode`. Image subtitles work when the server can burn them. The same normalized stream list drives both providers.
 
-Subtitle playback is opt-in and disabled by default. Enable **Settings → Streaming → Enable subtitle playback** to activate the Media-page selectors. The provider burns the selected track into the video; this is not a separate Discord subtitle track. Turning the setting off greys out both selectors and requests an immediate switch to subtitles Off for active playback.
-
 `MediaService.setSubtitleMode` switches tracks while playback is active. It resolves the mode to a stream index, builds a new provider transcode at the current position, swaps it into the existing Discord stream with `replaceMediaStreamingSource`, and updates the queue row and history row. A paused item stays paused after the swap.
 
 - `GET /api/media/playback/item` returns the active item with its streams.
