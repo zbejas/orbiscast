@@ -25,6 +25,7 @@ describe('discord-video-stream fixes', () => {
             ...load('client/processing/SPSVUIRewriter.js'),
             ...load('client/voice/BitrateCalculator.js'),
             ...load('client/voice/WebRtcWrapper.js'),
+            ...load('media/BaseMediaStream.js'),
         };
     });
 
@@ -95,6 +96,41 @@ describe('discord-video-stream fixes', () => {
 
         expect(calculator.addSample).toHaveBeenCalledWith(frame.length);
         expect(pacer.setBitrate).toHaveBeenCalledWith(2_500_000);
+    });
+
+
+    it('holds video briefly when its PTS is ahead of audio even if its normal sleep is zero', async () => {
+        const BaseMediaStream = lib.BaseMediaStream;
+        class TestMediaStream extends BaseMediaStream {
+            async _sendFrame() { /* no transport needed for this pacing test */ }
+        }
+        const audio = new TestMediaStream('audio');
+        const video = new TestMediaStream('video');
+        video.syncStream = audio;
+        audio._pts = 0;
+        video._startTime = performance.now() - 100;
+        video._startPts = 0;
+
+        const frame = {
+            data: Buffer.from([1]),
+            pts: 40,
+            duration: 0,
+            timeBase: { num: 1, den: 1000 },
+            free: vi.fn(),
+        };
+        const started = performance.now();
+        const write = new Promise<void>((resolve, reject) => {
+            video._write(frame, 'buffer', error => error ? reject(error) : resolve());
+        });
+        setTimeout(() => { audio._pts = 40; }, 20);
+        await write;
+        // The library invokes the write callback before its finally cleanup.
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(performance.now() - started).toBeGreaterThanOrEqual(15);
+        expect(frame.free).toHaveBeenCalledOnce();
+        video.destroy();
+        audio.destroy();
     });
 
     it('is safe to apply more than once', async () => {
