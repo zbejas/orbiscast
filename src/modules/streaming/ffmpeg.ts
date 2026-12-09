@@ -65,9 +65,6 @@ export function profileInputOptions(
     source: FfmpegSourceType = 'iptv',
     sourceUrl = ''
 ): string[] {
-    if (source !== 'iptv') return [];
-    if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
-
     const normalizedUrl = sourceUrl.toLowerCase();
     const isHttp = normalizedUrl.startsWith('http://') || normalizedUrl.startsWith('https://');
     const reconnectOptions = isHttp
@@ -77,10 +74,28 @@ export function profileInputOptions(
             '-reconnect_delay_max', profile === 'iptv-resilience' ? '10' : '5',
         ]
         : [];
+    const decodeResilience = ['-max_error_rate', '1'];
+    const discardCorrupt = ['-fflags', '+discardcorrupt'];
+
+    if (source === 'media') {
+        return [...discardCorrupt, ...decodeResilience, ...reconnectOptions];
+    }
+
+    if (profile === 'low-latency') {
+        return [
+            '-fflags', '+nobuffer+discardcorrupt',
+            '-flags', 'low_delay',
+            '-flush_packets', '1',
+            '-max_delay', '100000',
+            ...decodeResilience,
+            ...reconnectOptions,
+        ];
+    }
 
     if (profile === 'smooth') {
         return [
             '-fflags', '+genpts+discardcorrupt',
+            ...decodeResilience,
             '-rw_timeout', '20000000',
             ...reconnectOptions,
         ];
@@ -89,6 +104,7 @@ export function profileInputOptions(
     if (profile === 'iptv-resilience') {
         return [
             '-fflags', '+genpts+discardcorrupt',
+            ...decodeResilience,
             '-probesize', '5000000',
             '-analyzeduration', '5000000',
             '-rw_timeout', '30000000',
@@ -104,7 +120,7 @@ export function profileInputOptions(
         ];
     }
 
-    return [];
+    return [...discardCorrupt, ...decodeResilience, ...reconnectOptions];
 }
 
 /** Output muxing options are kept small to avoid needless queue growth. */

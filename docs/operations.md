@@ -162,3 +162,8 @@ Audio and video are paced independently against their media timestamps. OrbisCas
 - The default is `0` (no adjustment); values are clamped to +/-5000 ms.
 
 Do not set an offset based on guesswork. Measure playback first, change the value, and re-test both IPTV and on-demand streams.
+
+
+## FFmpeg source resilience
+
+All profiles now tolerate corrupt input packets and avoid aborting on isolated decode errors. HTTP IPTV and on-demand media sources receive reconnect handling; local media files do not receive network reconnect flags. The `low-latency` profile retains its low-buffering settings while also discarding corrupt packets. The `iptv-resilience` profile keeps its longer retry window and larger probe settings.
