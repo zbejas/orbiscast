@@ -83,4 +83,10 @@ describe('HLS master variant selection', () => {
         vi.stubGlobal('fetch', vi.fn(async () => new Response('unavailable', { status: 503 })));
         await expect(resolveHlsMasterVariant('https://iptv.example/master.m3u8')).resolves.toBeNull();
     });
+
+    it('rejects an oversized master body even when the provider omits Content-Length', async () => {
+        const oversized = '#EXTM3U\\n' + 'x'.repeat(1_048_577);
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(oversized, { status: 200 })));
+        await expect(resolveHlsMasterVariant('https://iptv.example/master.m3u8')).resolves.toBeNull();
+    });
 });

@@ -104,6 +104,33 @@ export function selectHighestBandwidthHlsVariant(
     }
 }
 
+/** Read a bounded playlist body so missing Content-Length headers cannot cause unbounded buffering. */
+async function readBoundedPlaylist(response: Response): Promise<string | null> {
+    if (!response.body) {
+        const text = await response.text();
+        return Buffer.byteLength(text, 'utf8') <= MAX_HLS_PLAYLIST_BYTES ? text : null;
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_HLS_PLAYLIST_BYTES) {
+                await reader.cancel();
+                return null;
+            }
+            chunks.push(Buffer.from(value));
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
+}
+
 /** Resolve an HTTP HLS master to its best safe variant; otherwise retain the original URL. */
 export async function resolveHlsMasterVariant(
     sourceUrl: string,
@@ -124,8 +151,8 @@ export async function resolveHlsMasterVariant(
         if (declaredLength > MAX_HLS_PLAYLIST_BYTES) return null;
         const finalUrl = response.url || sourceUrl;
         if (new URL(finalUrl).origin !== new URL(sourceUrl).origin) return null;
-        const playlist = await response.text();
-        if (Buffer.byteLength(playlist, 'utf8') > MAX_HLS_PLAYLIST_BYTES) return null;
+        const playlist = await readBoundedPlaylist(response);
+        if (playlist === null) return null;
         return selectHighestBandwidthHlsVariant(finalUrl, playlist, ignoreExternalAudio);
     } catch {
         // Resolution is an optimization; FFmpeg still gets the original URL on any probe failure.

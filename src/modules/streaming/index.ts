@@ -561,7 +561,11 @@ export async function startStreaming(
     await stopStreaming();
 
     const profile = settings.ffmpegProfile;
-    const hlsVariant = await resolveHlsMasterVariant(channelEntry.url, options.headers ?? {});
+    // Direct/remux mode must not be redirected to a potentially incompatible
+    // variant. Let FFmpeg handle the original master when transcoding is off.
+    const hlsVariant = settings.disableTranscode
+        ? null
+        : await resolveHlsMasterVariant(channelEntry.url, options.headers ?? {});
     const sourceUrl = hlsVariant?.url ?? channelEntry.url;
     if (hlsVariant?.externalAudioIgnored) {
         logger.warn('Ignoring the external HLS audio rendition because ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO=1');
