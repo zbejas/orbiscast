@@ -232,7 +232,7 @@ describe('API', () => {
 
         const day = '2026-02-03';
         const start = Math.floor(new Date(`${day}T12:00:00`).getTime() / 1000);
-        replaceSourceProgrammes(connection.db, source.body.id, [
+        await replaceSourceProgrammes(connection.db, source.body.id, [
             {
                 channelTvgId: 'alpha',
                 start: '20260203120000 +0000',
@@ -281,7 +281,7 @@ describe('API', () => {
             .expect(200);
 
         const now = Math.floor(Date.now() / 1000);
-        replaceSourceProgrammes(connection.db, source.body.id, [
+        await replaceSourceProgrammes(connection.db, source.body.id, [
             {
                 channelTvgId: 'alpha',
                 start: '20260101120000 +0000',
