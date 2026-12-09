@@ -134,6 +134,13 @@ export class EmbyProvider implements MediaProvider {
         params.set('MediaSourceId', input.item.mediaSourceId ?? input.item.itemId);
         if (englishAudio?.index !== null && englishAudio?.index !== undefined) {
             params.set('AudioStreamIndex', String(englishAudio.index));
+            // Static=true serves the untouched source and cannot switch tracks.
+            // Ask Emby to remux the selected English audio while stream-copying
+            // both codecs, avoiding a needless encode of the movie.
+            params.set('VideoCodec', 'copy');
+            params.set('AudioCodec', 'copy');
+            params.set('AllowVideoStreamCopy', 'true');
+            params.set('AllowAudioStreamCopy', 'true');
         }
         params.set('PlaySessionId', input.sessionId);
         params.set('DeviceId', this.options.clientIdentifier);
@@ -155,16 +162,20 @@ export class EmbyProvider implements MediaProvider {
         } else {
             // Direct stream the original container. Discord's own output stage
             // performs any codec conversion it actually needs.
-            params.set('Static', 'true');
+            if (englishAudio?.index === null || englishAudio?.index === undefined) {
+                params.set('Static', 'true');
+            }
         }
         const inputOptions: string[] = [];
         if (input.offsetSeconds > 0) {
             if (hasBurnedSubtitle) {
                 // HLS transcoding honors StartTimeTicks server-side.
                 params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            } else if (englishAudio?.index !== null && englishAudio?.index !== undefined) {
+                // Emby manages seeking for the selected-track stream-copy path.
+                params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
             } else {
                 // Static=true serves the original file; it ignores StartTimeTicks.
-                // Let FFmpeg seek the static source using the saved media timestamp.
                 inputOptions.push('-ss', input.offsetSeconds.toFixed(3));
             }
         }

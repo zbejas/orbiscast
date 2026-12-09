@@ -64,6 +64,23 @@ function guideTimeRange(start: number, stop: number): string {
     return `${guideTime(start)} - ${guideTime(stop)}`;
 }
 
+const TEAM_ABBREVIATIONS: Record<string, string> = {
+    ATL: 'Atlanta', BOS: 'Boston', BUF: 'Buffalo', CHI: 'Chicago', CIN: 'Cincinnati',
+    CLE: 'Cleveland', DAL: 'Dallas', DEN: 'Denver', DET: 'Detroit', GB: 'Green Bay',
+    HOU: 'Houston', IND: 'Indianapolis', JAX: 'Jacksonville', KC: 'Kansas City',
+    LAC: 'LA Chargers', LAR: 'LA Rams', LV: 'Las Vegas', MIA: 'Miami', MIN: 'Minnesota',
+    NE: 'New England', NO: 'New Orleans', NYG: 'NY Giants', NYJ: 'NY Jets',
+    PHI: 'Philadelphia', PIT: 'Pittsburgh', SEA: 'Seattle', SF: 'San Francisco',
+    TB: 'Tampa Bay', TEN: 'Tennessee', WAS: 'Washington', ARI: 'Arizona',
+    CAR: 'Carolina', MEM: 'Memphis', MIL: 'Milwaukee', PHX: 'Phoenix',
+    POR: 'Portland', SAC: 'Sacramento', TOR: 'Toronto', UTA: 'Utah',
+    OKC: 'Oklahoma City', LAL: 'LA Lakers',
+};
+
+function readableProgrammeTitle(title: string): string {
+    return title.replace(/\\b[A-Z]{2,4}\\b/g, token => TEAM_ABBREVIATIONS[token] ?? token);
+}
+
 function hourLabel(hour: number): string {
     const suffix = hour < 12 ? 'AM' : 'PM';
     const displayHour = hour % 12 || 12;
@@ -344,7 +361,7 @@ export function GuidePanel() {
                                                     </StatusPill>
                                                     <span className="min-w-0 flex-1">
                                                         <span className="block truncate text-xs font-medium text-text">
-                                                            {current.title}
+                                                            {readableProgrammeTitle(current.title)}
                                                         </span>
                                                         <span className="block text-[11px] text-text-muted">
                                                             {guideTimeRange(current.start, current.stop)}
@@ -369,10 +386,10 @@ export function GuidePanel() {
                                                     type="button"
                                                     onClick={() => setSelected({ programme: next, channelId: channel.id, channelName: channel.name })}
                                                     className="mt-1.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left hover:bg-white/5"
-                                                    aria-label={`View ${next.title}, next on ${channel.name}`}
+                                                    aria-label={`View ${readableProgrammeTitle(next.title)}, next on ${channel.name}`}
                                                 >
                                                     <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">Next</span>
-                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{next.title}</span>
+                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{readableProgrammeTitle(next.title)}</span>
                                                     <span className="shrink-0 font-mono text-[11px] text-text-faint">{guideTime(next.start)}</span>
                                                     <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-faint" />
                                                 </button>
@@ -478,7 +495,7 @@ export function GuidePanel() {
                                                             <button
                                                                 key={programme.id}
                                                                 type="button"
-                                                                title={`${programme.title}, ${guideTimeRange(programme.start, programme.stop)}`}
+                                                                title={`${readableProgrammeTitle(programme.title)}, ${guideTimeRange(programme.start, programme.stop)}`}
                                                                 onClick={() =>
                                                                     setSelected({
                                                                         programme,
@@ -495,7 +512,7 @@ export function GuidePanel() {
                                                             >
                                                                 <span className="flex min-w-0 items-center gap-1.5">
                                                                     {active ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-live" aria-hidden="true" /> : null}
-                                                                    <span className="block truncate font-semibold">{programme.title}</span>
+                                                                    <span className="block truncate font-semibold">{readableProgrammeTitle(programme.title)}</span>
                                                                 </span>
                                                                 <span className="mt-1 block truncate font-mono text-[10px] tabular-nums text-text-muted">
                                                                     {guideTimeRange(programme.start, programme.stop)}

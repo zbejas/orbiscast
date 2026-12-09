@@ -216,10 +216,10 @@ describe('Emby provider', () => {
             sessionId: randomUUID(),
         });
         const resumedUrl = new URL(resumedDirect.url);
-        expect(resumedUrl.searchParams.get('Static')).toBe('true');
+        expect(resumedUrl.searchParams.has('Static')).toBe(false);
         expect(resumedUrl.searchParams.get('AudioStreamIndex')).toBe('1');
-        expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
-        expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
+        expect(resumedUrl.searchParams.get('StartTimeTicks')).toBe('18000000000');
+        expect(resumedDirect.inputOptions).toEqual([]);
 
         const localDirect = await provider.preparePlayback({
             item: { ...detail(), mediaPath: process.execPath },
@@ -230,7 +230,9 @@ describe('Emby provider', () => {
         });
         expect(new URL(localDirect.url).pathname).toContain('/Videos/movie-1/stream');
         expect(new URL(localDirect.url).searchParams.get('AudioStreamIndex')).toBe('1');
-        expect(localDirect.inputOptions).toEqual(['-ss', '321.000']);
+        expect(new URL(localDirect.url).searchParams.get('AudioCodec')).toBe('copy');
+        expect(new URL(localDirect.url).searchParams.get('StartTimeTicks')).toBe('3210000000');
+        expect(localDirect.inputOptions).toEqual([]);
 
         const subtitleKeepsServerEncode = await provider.preparePlayback({
             item: { ...detail(), mediaPath: process.execPath },
@@ -250,7 +252,9 @@ describe('Emby provider', () => {
         expect(direct.inputOptions).toEqual([]);
         const directUrl = new URL(direct.url);
         expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
-        expect(directUrl.searchParams.get('Static')).toBe('true');
+        expect(directUrl.searchParams.has('Static')).toBe(false);
+        expect(directUrl.searchParams.get('VideoCodec')).toBe('copy');
+        expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');
         expect(directUrl.searchParams.has('VideoCodec')).toBe(false);
         expect(directUrl.searchParams.has('AudioCodec')).toBe(false);
 

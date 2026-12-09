@@ -368,11 +368,11 @@ export class DiscordService {
      * Resolves a configured voice destination for an IPTV programme category.
      * Invalid or stale assignments are never used.
      */
-    resolveVoiceChannel(guildId: string, categoryText: string): string | null {
+    resolveVoiceChannel(guildId: string, categoryText: string, titleText = ''): string | null {
         const guild = this.getStatus().guilds.find(item => item.id === guildId);
         if (!guild) return null;
         const routes = getGuildSettings(this.db, guildId).voiceRoutes;
-        const category = classifyPlaybackCategory(categoryText, null);
+        const category = classifyPlaybackCategory(categoryText, titleText);
         const sportCategories = new Set(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports']);
         const selected = routes[category] ??
             (sportCategories.has(category) ? routes['Other Sports'] : undefined) ??
