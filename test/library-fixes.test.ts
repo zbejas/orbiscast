@@ -124,6 +124,8 @@ describe('discord-video-stream fixes', () => {
         });
         setTimeout(() => { audio._pts = 40; }, 20);
         await write;
+        // The library invokes the write callback before its finally cleanup.
+        await new Promise(resolve => setTimeout(resolve, 0));
 
         expect(performance.now() - started).toBeGreaterThanOrEqual(15);
         expect(frame.free).toHaveBeenCalledOnce();
