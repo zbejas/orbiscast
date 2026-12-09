@@ -426,13 +426,23 @@ export class PersistentStream {
             for (const stream of [this.videoStream, this.audioStream]) {
                 if (!stream) continue;
                 const metrics = stream.getMetrics(true);
-                if (metrics.framesSent === 0) continue;
-                const averageSendMs = metrics.sendTimeMs / metrics.framesSent;
+                if (metrics.framesSubmitted === 0) continue;
+                const averageSendMs = metrics.sendTimeMs / metrics.framesSubmitted;
+                const framesPerSecond = metrics.framesSubmitted / 30;
                 logger.info(
-                    `Discord ${metrics.track} delivery: ${metrics.framesSent} frames, ` +
-                    `send avg/max ${averageSendMs.toFixed(2)}/${metrics.maxSendTimeMs.toFixed(2)}ms, ` +
+                    `Discord ${metrics.track} delivery: ${metrics.framesSubmitted} frames submitted (${framesPerSecond.toFixed(1)} fps), ` +
+                    `send-call avg/max ${averageSendMs.toFixed(2)}/${metrics.maxSendTimeMs.toFixed(2)}ms, ` +
                     `paced ${metrics.pacedFrames}, late ${metrics.lateFrames}, ` +
                     `late total/max ${metrics.latenessMs.toFixed(1)}/${metrics.maxLatenessMs.toFixed(1)}ms`
+                );
+            }
+            const videoPts = this.videoStream?.pts;
+            const audioPts = this.audioStream?.pts;
+            if (videoPts !== undefined && audioPts !== undefined) {
+                const offsetMs = videoPts - audioPts;
+                const relation = offsetMs >= 0 ? 'ahead of' : 'behind';
+                logger.info(
+                    `Discord A/V PTS offset: video ${relation} audio by ${Math.abs(offsetMs).toFixed(1)}ms`
                 );
             }
         }, 30_000);

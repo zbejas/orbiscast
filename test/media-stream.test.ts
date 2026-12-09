@@ -18,10 +18,10 @@ describe('media stream delivery metrics', () => {
         expect(sendVideoFrame).toHaveBeenCalledOnce();
         expect(packet.free).toHaveBeenCalledOnce();
         expect(stream.getMetrics()).toMatchObject({
-            track: 'video', framesSent: 1, pacedFrames: 1, lateFrames: 0,
+            track: 'video', framesSubmitted: 1, pacedFrames: 1, lateFrames: 0,
         });
-        expect(stream.getMetrics(true).framesSent).toBe(1);
-        expect(stream.getMetrics().framesSent).toBe(0);
+        expect(stream.getMetrics(true).framesSubmitted).toBe(1);
+        expect(stream.getMetrics().framesSubmitted).toBe(0);
         stream.destroy();
     });
 });

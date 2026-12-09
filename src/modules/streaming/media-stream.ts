@@ -21,7 +21,7 @@ interface MediaSender {
 
 export interface MediaStreamMetrics {
     track: 'video' | 'audio';
-    framesSent: number;
+    framesSubmitted: number;
     sendTimeMs: number;
     maxSendTimeMs: number;
     pacedFrames: number;
@@ -39,7 +39,7 @@ export abstract class BaseMediaStream extends Writable {
     private idleWaiters: Array<() => void> = [];
     private pausedWaiters: Array<() => void> = [];
     private paused = false;
-    private framesSent = 0;
+    private framesSubmitted = 0;
     private sendTimeMs = 0;
     private maxSendTimeMs = 0;
     private pacedFrames = 0;
@@ -55,7 +55,7 @@ export abstract class BaseMediaStream extends Writable {
     getMetrics(reset = false): MediaStreamMetrics {
         const metrics: MediaStreamMetrics = {
             track: this.track,
-            framesSent: this.framesSent,
+            framesSubmitted: this.framesSubmitted,
             sendTimeMs: this.sendTimeMs,
             maxSendTimeMs: this.maxSendTimeMs,
             pacedFrames: this.pacedFrames,
@@ -64,7 +64,7 @@ export abstract class BaseMediaStream extends Writable {
             maxLatenessMs: this.maxLatenessMs,
         };
         if (reset) {
-            this.framesSent = 0;
+            this.framesSubmitted = 0;
             this.sendTimeMs = 0;
             this.maxSendTimeMs = 0;
             this.pacedFrames = 0;
@@ -187,7 +187,7 @@ export abstract class BaseMediaStream extends Writable {
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
             const sendDuration = sendEnd - sendStart;
-            this.framesSent++;
+            this.framesSubmitted++;
             this.sendTimeMs += sendDuration;
             this.maxSendTimeMs = Math.max(this.maxSendTimeMs, sendDuration);
 
