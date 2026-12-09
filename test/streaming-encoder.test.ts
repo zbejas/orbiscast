@@ -4,19 +4,21 @@ import { selectVideoEncoder, shouldFallbackToSoftware } from '../src/modules/str
 describe('automatic video encoder selection', () => {
     it('prefers NVENC only after its probe succeeds', async () => {
         const probe = vi.fn(async (kind: 'nvenc' | 'vaapi', profile: 'default' | 'quality' | 'low-latency' | 'smooth' | 'iptv-resilience') => kind === 'nvenc' && profile === 'default');
-        const selection = await selectVideoEncoder('default', 'auto', probe, async () => false);
+        const selection = await selectVideoEncoder('default', 'auto', probe, async () => true);
         expect(selection.kind).toBe('nvenc');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('h264_nvenc');
-        expect(selection.fallbackEncoder?.(5000, 7500).H264?.name).toBe('libx264');
+        expect(selection.fallbackEncoder?.(5000, 7500).H264?.name).toBe('libopenh264');
+        expect(selection.fallbackSoftwareCodec).toBe('libopenh264');
         expect(probe).toHaveBeenCalledOnce();
         expect(probe).toHaveBeenCalledWith('nvenc', 'default');
     });
 
     it('falls back to software when hardware probes fail', async () => {
         const probe = vi.fn(async () => false);
-        const selection = await selectVideoEncoder('smooth', 'auto', probe, async () => false);
+        const selection = await selectVideoEncoder('smooth', 'auto', probe, async () => true);
         expect(selection.kind).toBe('software');
-        expect(selection.encoder(5000, 7500).H264?.name).toBe('libx264');
+        expect(selection.softwareCodec).toBe('libopenh264');
+        expect(selection.encoder(5000, 7500).H264?.name).toBe('libopenh264');
         expect(probe).toHaveBeenCalledTimes(2);
     });
 
@@ -37,6 +39,27 @@ describe('automatic video encoder selection', () => {
         expect(shouldFallbackToSoftware('software', 'Error while opening encoder', false, false)).toBe(false);
     });
 
+    it('refuses an unverified libx264 fallback by default', async () => {
+        const probe = vi.fn(async () => false);
+        await expect(selectVideoEncoder('smooth', 'auto', probe, async () => false)).rejects.toThrow(/OpenH264/);
+    });
+
+    it('allows libx264 only when the emergency override is explicitly enabled', async () => {
+        const probe = vi.fn(async () => false);
+        const selection = await selectVideoEncoder('smooth', 'software', probe, async () => false, true);
+        expect(selection.kind).toBe('software');
+        expect(selection.softwareCodec).toBe('libx264');
+        expect(selection.encoder(5000, 7500).H264?.name).toBe('libx264');
+    });
+
+    it('keeps a working hardware encoder when no software fallback is available', async () => {
+        const probe = vi.fn(async (kind: 'nvenc' | 'vaapi') => kind === 'nvenc');
+        const selection = await selectVideoEncoder('default', 'auto', probe, async () => false);
+        expect(selection.kind).toBe('nvenc');
+        expect(selection.fallbackEncoder).toBeUndefined();
+        expect(selection.fallbackSoftwareCodec).toBeUndefined();
+    });
+
     it('falls back to VAAPI when NVENC is unavailable', async () => {
         const probe = vi.fn(async (kind: 'nvenc' | 'vaapi') => kind === 'vaapi');
         const selection = await selectVideoEncoder('smooth', 'auto', probe, async () => false);
@@ -47,10 +70,10 @@ describe('automatic video encoder selection', () => {
 
     it('honors an explicit software choice without probing hardware', async () => {
         const probe = vi.fn(async () => true);
-        const selection = await selectVideoEncoder('quality', 'software', probe, async () => false);
+        const selection = await selectVideoEncoder('quality', 'software', probe, async () => true);
         expect(selection.kind).toBe('software');
-        expect(selection.encoder(5000, 7500).H264?.options).toContain('-preset medium');
-        expect(selection.encoder(5000, 7500).H264?.options).toContain('-tune zerolatency');
+        expect(selection.encoder(5000, 7500).H264?.name).toBe('libopenh264');
+        expect(selection.encoder(5000, 7500).H264?.options).toContain('-profile:v baseline');
         expect(probe).not.toHaveBeenCalled();
     });
 
@@ -62,9 +85,9 @@ describe('automatic video encoder selection', () => {
 
     it('falls back to software if an explicitly requested hardware encoder fails its real probe', async () => {
         const probe = vi.fn(async () => false);
-        const selection = await selectVideoEncoder('low-latency', 'nvenc', probe, async () => false);
+        const selection = await selectVideoEncoder('low-latency', 'nvenc', probe, async () => true);
         expect(selection.kind).toBe('software');
-        expect(selection.encoder(5000, 7500).H264?.options).toContain('-preset ultrafast');
+        expect(selection.encoder(5000, 7500).H264?.name).toBe('libopenh264');
         expect(probe).toHaveBeenCalledOnce();
     });
 });
