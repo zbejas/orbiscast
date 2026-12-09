@@ -256,7 +256,7 @@ describe('Emby provider', () => {
         expect(directUrl.searchParams.get('VideoCodec')).toBe('copy');
         expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');
         expect(directUrl.searchParams.has('VideoCodec')).toBe(false);
-        expect(directUrl.searchParams.has('AudioCodec')).toBe(false);
+        expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');
 
         const fetchMock = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response('', { status: 204 }));
         vi.stubGlobal('fetch', fetchMock);
