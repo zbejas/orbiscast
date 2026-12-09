@@ -1407,6 +1407,7 @@ export default function MediaPage() {
     const enqueueSeason = useEnqueueSeason();
     const stop = useStopPlayback();
     const settings = useSettings();
+    const subtitlesEnabled = settings.data?.stream.subtitlePlaybackEnabled ?? false;
     const updateRecentChannels = useUpdateRecentVoiceChannels();
     const startMedia = useStartMediaPlayback();
     const playQueue = usePlayQueueItem();
