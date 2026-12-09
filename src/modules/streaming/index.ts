@@ -2,8 +2,6 @@ import { Client } from '@lng2004/discord.js-selfbot-v13';
 import {
     Encoders,
     GatewayOpCodes,
-    prepareStream,
-    playStream,
     Streamer,
     Utils,
 } from '@dank074/discord-video-stream';
@@ -11,7 +9,7 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, buildScaleFilter, KEYFRAME_OPTIONS, profileEncoderPreset, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { buildScaleFilter, profileEncoderPreset, profileInputOptions, type FfmpegProfile } from './ffmpeg';
 import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -558,93 +556,40 @@ export async function startStreaming(
     }
 
     await libraryFixesReady;
-    let signal = abortController.signal;
-    let errorMessage: string | null = null;
-    const ffmpegLog: string[] = [];
-    let ffmpegTailLogged = false;
-    const logFfmpegTail = () => {
-        if (ffmpegTailLogged || ffmpegLog.length === 0) return;
-        ffmpegTailLogged = true;
-        logger.error(`Last FFmpeg output:\n${ffmpegLog.map(line => redactSecrets(line)).join('\n')}`);
-    };
+    logger.info('Stopping any possible existing stream');
+    await stopStreaming();
+
+    const profile = settings.ffmpegProfile;
+    const preset = profileEncoderPreset(profile);
+    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
+    const session = new PersistentStream(streamer);
+    persistentStream = session;
+    currentChannelEntry = channelEntry;
+    streamPaused = false;
+    const cleanupMonitoring = options.monitor === false ? () => undefined : startSpectatorMonitoring();
+    logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
 
     try {
-        logger.info('Stopping any possible existing stream');
-        await stopStreaming();
-        signal = abortController.signal;
-
-        logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
-
-        const profile = settings.ffmpegProfile;
-        const preset = profileEncoderPreset(profile);
-        const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
-        const inputOptions = [
-            ...profileInputOptions(profile, 'iptv', channelEntry.url),
-            ...(options.inputOptions ?? []),
-        ];
-
-        const { command, output, promise } = prepareStream(
-            channelEntry.url,
-            {
-                noTranscoding: settings.disableTranscode,
-                // The library's minimizeLatency passes an invalid `-flags lowdelay`.
-                minimizeLatency: false,
-                bitrateVideo: settings.bitrateVideo,
-                bitrateVideoMax: settings.bitrateVideoMax,
-                videoCodec: Utils.normalizeVideoCodec('H264'),
-                encoder,
-                customInputOptions: inputOptions,
-                customHeaders: options.headers ?? {},
-                customFfmpegFlags: [...(!settings.disableTranscode ? KEYFRAME_OPTIONS : []), ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile)],
-            },
-            signal
-        );
-        command.on('stderr', (line: string) => appendFfmpegLine(ffmpegLog, line));
-
-        currentChannelEntry = channelEntry;
-        streamProcess = promise as Promise<unknown> & {
-            kill: (signal?: NodeJS.Signals | number) => boolean;
-        };
-        streamPaused = false;
-
-        promise.catch((err: unknown) => {
-            if (!signal.aborted) {
-                errorMessage = String(err);
-                logger.error(`FFmpeg process error: ${redactSecrets(String(err))}`);
-                logFfmpegTail();
-            }
+        return await session.start(channelEntry.url, {
+            noTranscoding: settings.disableTranscode,
+            bitrateVideo: settings.bitrateVideo,
+            bitrateVideoMax: settings.bitrateVideoMax,
+            encoder,
+            inputOptions: [
+                ...profileInputOptions(profile, 'iptv', channelEntry.url),
+                ...(options.inputOptions ?? []),
+            ],
+            ffmpegProfile: profile,
+            headers: options.headers ?? {},
         });
-
-        command.on('error', (err: unknown) => {
-            if (!signal.aborted) {
-                errorMessage = String(err);
-                logger.error(`FFmpeg ${redactSecrets(String(err))}`);
-                logFfmpegTail();
-            }
-        });
-
-        command.on('end', () => {
-            logger.debug('FFmpeg process ended');
-        });
-
-        logger.info(`Streaming channel: ${channelEntry.tvg_name}.`);
-        const cleanupMonitoring = options.monitor === false ? () => undefined : startSpectatorMonitoring();
-
-        try {
-            await playStream(output, streamer, { type: 'go-live' }, signal);
-        } finally {
-            cleanupMonitoring();
-        }
-
-        return { aborted: signal.aborted, error: errorMessage };
     } catch (error) {
-        if (!signal.aborted) {
-            errorMessage = String(error);
-            logger.error(`Error starting stream: ${redactSecrets(String(error))}`);
-            logFfmpegTail();
-            await stopStreaming();
-        }
-        return { aborted: signal.aborted, error: errorMessage };
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error(`Error starting IPTV stream: ${redactSecrets(message)}`);
+        return { aborted: false, error: message };
+    } finally {
+        cleanupMonitoring();
+        if (persistentStream === session) persistentStream = null;
+        if (currentChannelEntry === channelEntry) currentChannelEntry = null;
     }
 }
 

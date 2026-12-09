@@ -283,9 +283,6 @@ export class PersistentStream {
             if (demuxed.audio) {
                 this.audioStream ??= new AudioStream(connection);
                 this.audioStream.reset();
-                videoStream.syncStream = this.audioStream;
-            } else {
-                videoStream.syncStream = undefined;
             }
             videoStream.reset();
 

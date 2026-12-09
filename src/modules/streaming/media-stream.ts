@@ -23,8 +23,6 @@ export abstract class BaseMediaStream extends Writable {
     private ptsValue?: number;
     private startTime?: number;
     private startPts?: number;
-    private syncEnabled = true;
-    private syncStreamValue?: BaseMediaStream;
     private generation = 0;
     private pendingWrites = 0;
     private idleWaiters: Array<() => void> = [];
@@ -82,34 +80,7 @@ export abstract class BaseMediaStream extends Writable {
         await new Promise<void>(resolve => this.idleWaiters.push(resolve));
     }
 
-    get syncStream(): BaseMediaStream | undefined {
-        return this.syncStreamValue;
-    }
-
-    set syncStream(stream: BaseMediaStream | undefined) {
-        if (stream !== undefined && this === stream.syncStream) {
-            throw new Error('Cannot sync two streams with each other');
-        }
-        this.syncStreamValue = stream;
-    }
-
     protected abstract sendFrame(frame: Buffer, frametime: number): Promise<void>;
-
-    private get isAhead(): boolean {
-        if (this.pts === undefined || this.syncStreamValue?.pts === undefined) return false;
-        return (
-            this.syncStreamValue.writableEnded === false &&
-            this.pts - this.syncStreamValue.pts > 20
-        );
-    }
-
-    private get isBehind(): boolean {
-        if (this.pts === undefined || this.syncStreamValue?.pts === undefined) return false;
-        return (
-            this.syncStreamValue.writableEnded === false &&
-            this.pts - this.syncStreamValue.pts < -20
-        );
-    }
 
     private resetTiming(): void {
         this.startTime = undefined;
@@ -149,6 +120,14 @@ export abstract class BaseMediaStream extends Writable {
             });
     }
 
+    /**
+     * Pace each media track against its own monotonic wall-clock timeline.
+     *
+     * Do not block video waiting for an audio PTS to advance: a delayed audio
+     * packet must not freeze otherwise-ready video frames. If a track falls
+     * behind its deadline, it sends the next frame immediately and naturally
+     * catches up, matching the non-blocking pacing strategy used by Slopsoil.
+     */
     private async processFrame(frame: MediaPacket): Promise<void> {
         const generation = this.generation;
         const { data, pts, duration, timeBase } = frame;
@@ -159,41 +138,24 @@ export abstract class BaseMediaStream extends Writable {
                 if (generation !== this.generation) return;
             }
 
-            const frametime = (Number(duration) / timeBase.den) * timeBase.num * 1000;
+            const frametime = Math.max(0, (Number(duration) / timeBase.den) * timeBase.num * 1000);
+            const framePts = (Number(pts) / timeBase.den) * timeBase.num * 1000;
             const sendStart = performance.now();
             await this.sendFrame(Buffer.from(data), frametime);
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
 
-            this.ptsValue = (Number(pts) / timeBase.den) * timeBase.num * 1000;
+            this.ptsValue = framePts;
             this.emit('pts', this.ptsValue);
 
             this.startTime ??= sendStart;
-            this.startPts ??= this.ptsValue;
-            const delay = Math.max(
-                0,
-                this.ptsValue - this.startPts + frametime - (sendEnd - this.startTime)
-            );
+            this.startPts ??= framePts;
+            const deadline = this.startTime + (framePts - this.startPts) + frametime;
+            const delay = deadline - sendEnd;
 
-            if (delay === 0) return;
-            if (this.syncEnabled && this.isBehind) {
-                this.resetTiming();
-                return;
-            }
-            if (this.syncEnabled && this.isAhead) {
-                do {
-                    await sleep(frametime);
-                } while (
-                    this.syncEnabled &&
-                    !this.paused &&
-                    this.isAhead &&
-                    generation === this.generation
-                );
-                this.resetTiming();
-                return;
-            }
-
-            await sleep(delay);
+            // Never sleep to catch up. A late frame is sent immediately; only
+            // frames that are ahead of their media-clock deadline are paced.
+            if (delay > 0) await sleep(delay);
         } finally {
             frame.free();
         }
@@ -201,7 +163,6 @@ export abstract class BaseMediaStream extends Writable {
 
     override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
         super._destroy(error, callback);
-        this.syncStreamValue = undefined;
     }
 }
 
