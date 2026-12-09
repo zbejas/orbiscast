@@ -142,10 +142,10 @@ npm run admin -- auth status --data-dir=/srv/orbiscast
 
 ## Hardware video encoder selection
 
-OrbisCast checks hardware encoding before choosing it for IPTV and on-demand transcoding. The check requires FFmpeg to list the encoder and successfully encode a one-frame test; if the driver or device is unavailable, playback uses the existing software encoder.
+OrbisCast checks hardware encoding before choosing it for IPTV and on-demand transcoding. The check requires FFmpeg to list the encoder and successfully encode a one-frame test. If NVENC and VAAPI are unavailable, OrbisCast tests `libopenh264` and uses its baseline-profile encoder when the one-frame test passes; otherwise it retains the `libx264` software fallback. A hardware encoder that fails during stream startup retries with the tested software choice.
 
 - `ORBISCAST_VIDEO_ENCODER=auto` (default): try NVENC, then VAAPI, then software.
-- `ORBISCAST_VIDEO_ENCODER=software`: always use libx264/libx265.
+- `ORBISCAST_VIDEO_ENCODER=software`: use tested `libopenh264` for H.264 when available; otherwise use libx264 (and libx265 for H.265).
 - `ORBISCAST_VIDEO_ENCODER=nvenc`: test NVENC, then fall back to software if unavailable.
 - `ORBISCAST_VIDEO_ENCODER=vaapi`: test VAAPI, then fall back to software if unavailable.
 - `ORBISCAST_VAAPI_DEVICE=/dev/dri/renderD128`: optional VAAPI device override.

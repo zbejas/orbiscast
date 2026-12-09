@@ -14,7 +14,7 @@ describe('automatic video encoder selection', () => {
 
     it('falls back to software when hardware probes fail', async () => {
         const probe = vi.fn(async () => false);
-        const selection = await selectVideoEncoder('smooth', 'auto', probe);
+        const selection = await selectVideoEncoder('smooth', 'auto', probe, async () => false);
         expect(selection.kind).toBe('software');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('libx264');
         expect(probe).toHaveBeenCalledTimes(2);
