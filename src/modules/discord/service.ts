@@ -1099,12 +1099,12 @@ export class DiscordService {
                 }
                 const sport = resolveEspnSport(category, channelRow?.name ?? '', matchupTitle);
                 if (sport) {
-                    const odds = await fetchEspnOdds(sport, matchupTitle);
+                    const odds = await fetchEspnOdds(sport, `${channelRow?.name ?? ''} ${matchupTitle}`);
                     if (odds) {
-                        lines.push('', '**Sportsbook Lines (ESPN):**');
-                        if (odds.spread) lines.push(`**ATS:** ${odds.spread}`);
-                        if (odds.total) lines.push(`**Total:** ${odds.total}`);
-                        if (odds.moneyline) lines.push(`**ML:** ${odds.moneyline}`);
+                        lines.push('', '**Game lines:**');
+                        lines.push(`**ATS / Spread:** ${odds.spread || 'Not available'}`);
+                        lines.push(`**Total / O-U:** ${odds.total || 'Not available'}`);
+                        lines.push(`**Moneyline:** ${odds.moneyline || 'Not available'}`);
                         lines.push(`**Odds source:** ${odds.source}`);
                     }
                 }

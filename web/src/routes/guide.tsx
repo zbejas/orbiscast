@@ -78,7 +78,7 @@ const TEAM_ABBREVIATIONS: Record<string, string> = {
 };
 
 function readableProgrammeTitle(title: string): string {
-    return title.replace(/\\b[A-Z]{2,4}\\b/g, token => TEAM_ABBREVIATIONS[token] ?? token);
+    return title.replace(/\b[A-Z]{2,4}\b/g, token => TEAM_ABBREVIATIONS[token] ?? token);
 }
 
 function hourLabel(hour: number): string {
