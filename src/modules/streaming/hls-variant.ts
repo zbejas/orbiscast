@@ -61,7 +61,9 @@ export function selectHighestBandwidthHlsVariant(
         const [width = '0', height = '0'] = (variant.attributes.RESOLUTION ?? '').split('x');
         return {
             ...variant,
-            bandwidth: Number(variant.attributes['AVERAGE-BANDWIDTH'] ?? variant.attributes.BANDWIDTH ?? 0),
+            bandwidth: Number.isFinite(Number(variant.attributes.BANDWIDTH ?? variant.attributes['AVERAGE-BANDWIDTH'] ?? 0))
+                ? Number(variant.attributes.BANDWIDTH ?? variant.attributes['AVERAGE-BANDWIDTH'] ?? 0)
+                : 0,
             width: Number(width) || 0,
             height: Number(height) || 0,
         };
@@ -111,9 +113,11 @@ export async function resolveHlsMasterVariant(
         if (!response.ok) return null;
         const declaredLength = Number(response.headers.get('content-length') ?? 0);
         if (declaredLength > MAX_HLS_PLAYLIST_BYTES) return null;
+        const finalUrl = response.url || sourceUrl;
+        if (new URL(finalUrl).origin !== new URL(sourceUrl).origin) return null;
         const playlist = await response.text();
         if (Buffer.byteLength(playlist, 'utf8') > MAX_HLS_PLAYLIST_BYTES) return null;
-        return selectHighestBandwidthHlsVariant(response.url || sourceUrl, playlist);
+        return selectHighestBandwidthHlsVariant(finalUrl, playlist);
     } catch {
         // Resolution is an optimization; FFmpeg still gets the original URL on any probe failure.
         return null;
