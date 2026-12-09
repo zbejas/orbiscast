@@ -24,6 +24,13 @@ describe('fromPlaylistLine', () => {
         expect(channel?.country).toBe('US');
     });
 
+    it('parses single-quoted and unquoted logo attributes', () => {
+        const singleQuoted = fromPlaylistLine("#EXTINF:-1 tvg-id='single' tvg-logo='https://example.com/single.png',Single");
+        const unquoted = fromPlaylistLine('#EXTINF:-1 tvg-id="plain" tvg-logo=https://example.com/plain.png,Plain');
+        expect(singleQuoted?.tvg_logo).toBe('https://example.com/single.png');
+        expect(unquoted?.tvg_logo).toBe('https://example.com/plain.png');
+    });
+
     it('falls back to the display name when tvg-name is missing', () => {
         const line = '#EXTINF:-1 tvg-id="discovery" group-title="Docs",Discovery Channel';
         const channel = fromPlaylistLine(line);

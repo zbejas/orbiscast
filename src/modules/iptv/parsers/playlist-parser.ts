@@ -60,7 +60,7 @@ function parseAlternativeFormat(line: string): ChannelEntry | null {
     const tvgIdMatch = line.match(/tvg-id="([^"]+)"/);
     const tvgNameMatch = line.match(/tvg-name="([^"]+)"/);
     const tvgChnoMatch = line.match(/tvg-chno="([^"]+)"/);
-    const tvgLogoMatch = line.match(/tvg-logo\s*=\s*(["'])(.*?)\1/i);
+    const tvgLogo = readM3uAttribute(line, 'tvg-logo') ?? '';
     const groupTitleMatch = line.match(/group-title="([^"]+)"/);
 
     // Extract channel name from after the last comma if not in tvg-name
@@ -73,7 +73,7 @@ function parseAlternativeFormat(line: string): ChannelEntry | null {
     const tvg_id = tvgIdMatch ? tvgIdMatch[1] : '';
     const tvg_chno = tvgChnoMatch ? tvgChnoMatch[1] : '';
     const tvg_name = tvgNameMatch ? tvgNameMatch[1] : (channelName || tvg_id);
-    const tvg_logo = tvgLogoMatch ? tvgLogoMatch[2] : '';
+    const tvg_logo = tvgLogo;
     const group_title = groupTitleMatch ? groupTitleMatch[1] : '';
     const [prefix] = (group_title || '').split(': |');
 
@@ -113,7 +113,7 @@ function parseFlexibleFormat(line: string): ChannelEntry | null {
     // Extract available attributes
     const tvgIdMatch = line.match(/tvg-id="([^"]+)"/);
     const tvgChnoMatch = line.match(/tvg-chno="([^"]+)"/);
-    const tvgLogoMatch = line.match(/tvg-logo\s*=\s*(["'])(.*?)\1/i);
+    const tvgLogo = readM3uAttribute(line, 'tvg-logo') ?? '';
     const groupTitleMatch = line.match(/group-title="([^"]+)"/);
 
     // Extract channel name from after the last comma
@@ -128,7 +128,7 @@ function parseFlexibleFormat(line: string): ChannelEntry | null {
 
     const tvgId = tvgIdMatch ? tvgIdMatch[1] : '';
     const tvgName = channelName || tvgId;
-    const tvgLogo = tvgLogoMatch ? tvgLogoMatch[2] : '';
+    const tvgLogo = tvgLogo;
     const groupTitle = groupTitleMatch ? groupTitleMatch[1] : '';
     const country = groupTitle ? groupTitle.split(': |')[0] : '';
 
@@ -147,4 +147,12 @@ function parseFlexibleFormat(line: string): ChannelEntry | null {
     }
 
     return null;
+}
+
+
+/** Read a quoted or unquoted M3U attribute without depending on attribute order. */
+function readM3uAttribute(line: string, name: string): string | null {
+    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = line.match(new RegExp(`(?:^|\\s)${escapedName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s,]+))`, 'i'));
+    return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
 }
