@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { PlaybackStateDto, QueueItemDto, SourceDto } from '@shared/types';
+import type { PlaybackStateDto, ProgrammeDto, QueueItemDto, SourceDto } from '@shared/types';
 import {
     ChannelMark,
     EmptyState,
@@ -39,6 +39,7 @@ import {
     useNow,
     usePausePlayback,
     usePlayback,
+    useGuide,
     useMediaHistory,
     useMediaQueue,
     useMediaSources,
@@ -57,6 +58,9 @@ import {
     formatElapsed,
     formatRelative,
     formatUptime,
+    dateKeyInTimeZone,
+    GUIDE_TIME_ZONE,
+    formatTimeRange,
     initials,
 } from '@/lib/format';
 import { playbackPositionMs } from '@/lib/playback';
@@ -76,12 +80,18 @@ function MetaItem({ icon: Icon, children }: { icon: LucideIcon; children: ReactN
     );
 }
 
-function PosterSlot({ playback }: { playback: PlaybackStateDto }) {
+function PosterSlot({ playback, programme }: { playback: PlaybackStateDto; programme?: ProgrammeDto }) {
     if (playback.mode === 'iptv') {
         return (
-            <div className="relative flex aspect-[2/3] w-[96px] shrink-0 flex-col items-center justify-center gap-2 overflow-hidden rounded-[20px] border border-live/25 bg-live/[0.06] sm:w-[132px] sm:gap-3">
-                <ChannelMark name={playback.title ?? 'Live'} size="md" className="sm:h-16 sm:w-16" />
-                <span className="text-[11px] font-semibold tracking-[0.02em] text-live">Live</span>
+            <div className="relative w-[96px] shrink-0 sm:w-[132px]">
+                <Poster
+                    title={programme?.title ?? playback.title ?? 'Live TV'}
+                    seed={programme?.title ?? playback.title ?? 'live'}
+                    src={programme?.image ?? programme?.icon ?? undefined}
+                    showTitle={false}
+                    className="rounded-[20px] border border-live/25"
+                />
+                <span className="absolute bottom-2 left-2 rounded-full border border-live/30 bg-black/80 px-2 py-1 text-[10px] font-bold tracking-wide text-live">LIVE</span>
             </div>
         );
     }
@@ -123,6 +133,7 @@ function LivePlaybackCard() {
     const skip = useSkipPlayback();
     const toast = useToast();
     const now = useNow(1_000);
+    const guide = useGuide(dateKeyInTimeZone(now, GUIDE_TIME_ZONE));
 
     if (playback.isPending) {
         return (
@@ -153,6 +164,16 @@ function LivePlaybackCard() {
     }
 
     const state = playback.data;
+    const activeGuideChannel = state.mode === 'iptv'
+        ? guide.data?.channels.find((channel) => channel.id === state.iptvChannelId)
+        : undefined;
+    const currentProgramme = activeGuideChannel?.tvgId
+        ? guide.data?.programmes.find((programme) =>
+            programme.channelTvgId === activeGuideChannel.tvgId
+            && programme.start <= now
+            && programme.stop > now
+        )
+        : undefined;
     const queueItem: QueueItemDto | undefined = queue.data?.find(
         (item) => item.id === state.queueItemId
     );
@@ -264,7 +285,7 @@ function LivePlaybackCard() {
 
             <div className="p-5 sm:p-6">
                 <div className="flex flex-col items-start gap-5 min-[460px]:flex-row">
-                    <PosterSlot playback={state} />
+                    <PosterSlot playback={state} programme={currentProgramme} />
                     <div className="min-w-0 flex-1">
                         {state.mode === 'idle' ? (
                             <>
@@ -291,6 +312,17 @@ function LivePlaybackCard() {
                                     {state.title ?? 'Playback'}
                                 </h2>
                                 <p className="mt-1.5 text-sm text-text-muted">{state.subtitle}</p>
+                                {state.mode === 'iptv' && currentProgramme ? (
+                                    <div className="mt-3 rounded-xl border border-live/20 bg-live/[0.04] p-3">
+                                        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-live">On now</p>
+                                        <h3 className="mt-1 text-base font-semibold leading-snug text-text">{currentProgramme.title}</h3>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+                                            {currentProgramme.category ? <span>{currentProgramme.category}</span> : null}
+                                            <span className="tabular-nums">{formatTimeRange(currentProgramme.start, currentProgramme.stop, GUIDE_TIME_ZONE)}</span>
+                                        </div>
+                                        {currentProgramme.description ? <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-text-muted">{currentProgramme.description}</p> : null}
+                                    </div>
+                                ) : null}
                                 <div className="mt-3 flex flex-wrap items-center gap-2">
                                     {state.guildName ? (
                                         <MetaItem icon={MessagesSquare}>{state.guildName}</MetaItem>
