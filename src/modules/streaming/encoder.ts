@@ -6,6 +6,8 @@ import { FF_ENCODER_LIBOPENH264 } from 'node-av/constants';
 import { profileEncoderPreset, type FfmpegProfile } from './ffmpeg';
 
 const execFileAsync = promisify(execFile);
+/** Keep the runtime probe aligned with the profile verified in the Docker image. */
+export const OPENH264_PROFILE = 'constrained_baseline';
 type HardwareEncoder = 'nvenc' | 'vaapi';
 export type VideoEncoderKind = HardwareEncoder | 'software';
 type EncoderProbe = (kind: HardwareEncoder, profile: FfmpegProfile) => Promise<boolean>;
@@ -110,7 +112,7 @@ function createSoftwareEncoder(profile: FfmpegProfile, useOpenH264: boolean): Re
             ...settings,
             H264: {
                 name: FF_ENCODER_LIBOPENH264,
-                options: ['-profile:v constrained_baseline'],
+                options: [`-profile:v ${OPENH264_PROFILE}`],
             },
         };
     }) as ReturnType<typeof Encoders.software>;
@@ -130,7 +132,7 @@ async function probeSoftwareEncoder(): Promise<boolean> {
                 '-hide_banner', '-loglevel', 'error',
                 '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
                 '-frames:v', '1', '-an', '-pix_fmt', 'yuv420p',
-                '-c:v', 'libopenh264', '-profile:v', 'baseline', '-bf', '0',
+                '-c:v', 'libopenh264', '-profile:v', OPENH264_PROFILE, '-bf', '0',
                 '-f', 'null', '-',
             ], { timeout: 8_000, maxBuffer: 1024 * 1024, windowsHide: true });
             return true;
