@@ -905,7 +905,6 @@ export class DiscordService {
     private readonly handlePlaybackAnnouncement = (state: PlaybackStateDto): void => {
         void this.syncVoiceChannelStatus(state);
         if (state.mode !== 'iptv' && state.mode !== 'media') {
-            this.programmeAnnouncementTimer = null;
             this.lastAnnouncedPlaybackKey = null;
             return;
         }
