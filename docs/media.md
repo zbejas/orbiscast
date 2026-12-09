@@ -14,6 +14,7 @@ Older databases stored one Plex server in the `settings` table. On first boot, `
 | `src/modules/media/types.ts` | Provider contract and normalized media models |
 | `src/modules/media/providers/plex.ts` | Plex adapter |
 | `src/modules/media/providers/jellyfin.ts` | Jellyfin adapter |
+| `src/modules/media/providers/emby.ts` | Emby adapter |
 | `src/modules/media/auth-proxy.ts` | Loopback proxy that injects provider credentials |
 | `src/modules/media/quality.ts` | Shared quality presets |
 | `src/modules/media/resume.ts` | Resume thresholds and saved-position clamping |
@@ -29,7 +30,7 @@ Older databases stored one Plex server in the `settings` table. On first boot, `
 
 A media source row stores:
 
-- `kind`, `plex` or `jellyfin`
+- `kind`, `plex`, `jellyfin`, or `emby`
 - A display name and server URL
 - An encrypted token and its last four characters
 - A generated client identifier
@@ -107,26 +108,9 @@ The queue is global, persisted in `media_queue_items`, and managed only in the W
 
 Each source stores a default for new items. The quality can be changed per queued item in the WebUI.
 
-## Subtitles
+## Subtitle playback
 
-Plex expects the **global stream id** (`Stream.id`) in `subtitleStreamID`, not the per-part stream index. The WebUI and queue store a stream id; `MediaService` resolves it to a burnable stream, and `PlexProvider` maps that stream index back to its global id before building the transcode URL.
-
-Plex also persists the choice on the media part. `PlexProvider.preparePlayback` calls `PUT /library/parts/{partId}?subtitleStreamID={id}` before starting the transcode, because the transcode URL alone does not override a part whose saved selection points at a different track. Subtitles off persists `0` and requests `subtitles=none` with `subtitleStreamID=0`.
-
-- A stream is burnable when it is a subtitle and has an integer `index` of zero or more.
-- Auto prefers the default burnable track, then a forced burnable track, then the first burnable track.
-- Off omits the subtitle parameters.
-- An explicit WebUI choice is the stream id. The service resolves it to the stream index for the provider contract; Plex maps the index to the global id, Jellyfin uses the index directly.
-
-Jellyfin uses `SubtitleStreamIndex` plus `SubtitleMethod=Encode`. Image subtitles work when the server can burn them. The same normalized stream list drives both providers.
-
-Subtitle playback is opt-in and disabled by default. Enable **Settings → Streaming → Enable subtitle playback** to activate the Media-page selectors. The provider burns the selected track into the video; this is not a separate Discord subtitle track. Turning the setting off greys out both selectors and requests an immediate switch to subtitles Off for active playback.
-
-`MediaService.setSubtitleMode` switches tracks while playback is active. It resolves the mode to a stream index, builds a new provider transcode at the current position, swaps it into the existing Discord stream with `replaceMediaStreamingSource`, and updates the queue row and history row. A paused item stays paused after the swap.
-
-- `GET /api/media/playback/item` returns the active item with its streams.
-- `POST /api/media/playback/subtitle` accepts `{ "mode": "auto" | "off" | <stream id> }`.
-- Only one source swap runs at a time. A concurrent seek or subtitle change is rejected with a conflict result.
+Subtitle playback is intentionally disabled. The WebUI does not expose subtitle selection or switching, and active playback does not enable subtitle rendering. Provider subtitle helpers remain outside the supported playback path. Do not re-enable this functionality as part of unrelated media work.
 
 ## Autoplay and intro skip
 
