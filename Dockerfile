@@ -64,6 +64,11 @@ ENV NODE_ENV=production
 
 COPY package.json ./
 COPY --from=builder /app/node_modules ./node_modules
+
+# Verify the Node binary and native modules built on Debian also load in the
+# Fedora runtime image before publishing it.
+RUN node --version \
+    && node --input-type=module -e "await Promise.all([import('@dank074/discord-video-stream'), import('node-av'), import('zeromq'), import('better-sqlite3'), import('sharp')])"
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/web/dist ./web/dist
 COPY --from=builder /app/drizzle ./drizzle
