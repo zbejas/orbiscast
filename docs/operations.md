@@ -167,3 +167,8 @@ Do not set an offset based on guesswork. Measure playback first, change the valu
 ## FFmpeg source resilience
 
 All profiles now tolerate corrupt input packets and avoid aborting on isolated decode errors. HTTP IPTV and on-demand media sources receive reconnect handling; local media files do not receive network reconnect flags. The `low-latency` profile retains its low-buffering settings while also discarding corrupt packets. The `iptv-resilience` profile keeps its longer retry window and larger probe settings.
+
+
+## Streaming diagnostics
+
+Every 30 seconds, OrbisCast reports submitted frame rate, sender-call duration, paced and late frames, cumulative/max lateness, and audio/video presentation-timestamp offset. It also reports average and maximum FFmpeg demux packet-arrival gaps for video and audio. Packet-arrival gaps help distinguish upstream FFmpeg decode/encode stalls from Discord sender pacing delays; they are not an RTP packet-delivery counter.

@@ -52,6 +52,12 @@ interface ActiveSource {
     startedAt: number;
     lastVideoPacketAt: number;
     lastAudioPacketAt: number;
+    videoPacketGapCount: number;
+    videoPacketGapTotalMs: number;
+    maxVideoPacketGapMs: number;
+    audioPacketGapCount: number;
+    audioPacketGapTotalMs: number;
+    maxAudioPacketGapMs: number;
     hasAudio: boolean;
     watchdog: ReturnType<typeof setInterval> | null;
     recoveryInFlight: boolean;
@@ -308,13 +314,33 @@ export class PersistentStream {
                 startedAt: Date.now(),
                 lastVideoPacketAt: Date.now(),
                 lastAudioPacketAt: Date.now(),
+                videoPacketGapCount: 0,
+                videoPacketGapTotalMs: 0,
+                maxVideoPacketGapMs: 0,
+                audioPacketGapCount: 0,
+                audioPacketGapTotalMs: 0,
+                maxAudioPacketGapMs: 0,
                 hasAudio: Boolean(demuxed.audio),
                 watchdog: null,
                 recoveryInFlight: false,
             };
             this.source = source;
-            source.video.on('data', () => { source.lastVideoPacketAt = Date.now(); });
-            source.audio?.on('data', () => { source.lastAudioPacketAt = Date.now(); });
+            source.video.on('data', () => {
+                const now = Date.now();
+                const gap = Math.max(0, now - source.lastVideoPacketAt);
+                source.videoPacketGapCount++;
+                source.videoPacketGapTotalMs += gap;
+                source.maxVideoPacketGapMs = Math.max(source.maxVideoPacketGapMs, gap);
+                source.lastVideoPacketAt = now;
+            });
+            source.audio?.on('data', () => {
+                const now = Date.now();
+                const gap = Math.max(0, now - source.lastAudioPacketAt);
+                source.audioPacketGapCount++;
+                source.audioPacketGapTotalMs += gap;
+                source.maxAudioPacketGapMs = Math.max(source.maxAudioPacketGapMs, gap);
+                source.lastAudioPacketAt = now;
+            });
             source.watchdog = setInterval(() => { void this.checkSourceHealth(source); }, 5_000);
             source.watchdog.unref();
             const finish = () => {
@@ -466,6 +492,25 @@ export class PersistentStream {
                     `paced ${metrics.pacedFrames}, late ${metrics.lateFrames}, ` +
                     `late total/max ${metrics.latenessMs.toFixed(1)}/${metrics.maxLatenessMs.toFixed(1)}ms`
                 );
+            }
+            const source = this.source;
+            if (source && source.videoPacketGapCount > 0) {
+                const videoAverage = source.videoPacketGapTotalMs / source.videoPacketGapCount;
+                const audioAverage = source.audioPacketGapCount > 0
+                    ? source.audioPacketGapTotalMs / source.audioPacketGapCount
+                    : 0;
+                logger.info(
+                    `FFmpeg demux packet gaps: video avg/max ${videoAverage.toFixed(1)}/${source.maxVideoPacketGapMs.toFixed(1)}ms` +
+                    (source.hasAudio
+                        ? `, audio avg/max ${audioAverage.toFixed(1)}/${source.maxAudioPacketGapMs.toFixed(1)}ms`
+                        : '')
+                );
+                source.videoPacketGapCount = 0;
+                source.videoPacketGapTotalMs = 0;
+                source.maxVideoPacketGapMs = 0;
+                source.audioPacketGapCount = 0;
+                source.audioPacketGapTotalMs = 0;
+                source.maxAudioPacketGapMs = 0;
             }
             const videoPts = this.videoStream?.pts;
             const audioPts = this.audioStream?.pts;
