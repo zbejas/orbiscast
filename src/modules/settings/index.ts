@@ -29,7 +29,6 @@ const streamSchema = z.object({
     defaultStreamTimeout: z.number().int().min(1).max(720).default(10),
     announcePlaybackStarts: z.boolean().default(true),
     announcementChannelId: z.string().regex(/^\d{0,25}$/).default('1579566421741011017'),
-    subtitlePlaybackEnabled: z.boolean().default(false),
     ffmpegProfile: ffmpegProfileSchema.default('default'),
     ffmpegMediaProfile: z.preprocess(
         value => value === 'segmentarr' || value === 'iptv-resilience' || value === 'custom' ? 'default' : value,

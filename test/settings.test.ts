@@ -34,7 +34,6 @@ describe('settings service', () => {
         expect(publicSettings.stream.bitrateVideo).toBe(5000);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(true);
         expect(publicSettings.stream.announcementChannelId).toBe('1579566421741011017');
-        expect(publicSettings.stream.subtitlePlaybackEnabled).toBe(false);
         expect(publicSettings.stream.ffmpegProfile).toBe('default');
         expect(publicSettings.stream.ffmpegMediaProfile).toBe('default');
         expect(publicSettings.playback).toEqual({
@@ -72,7 +71,6 @@ describe('settings service', () => {
                 bitrateVideo: 9000,
                 announcePlaybackStarts: false,
                 announcementChannelId: '123456789012345678',
-                subtitlePlaybackEnabled: true,
             },
             playback: { autoplayNextEpisode: true, autoSkipIntro: true },
             ui: { timezone: 'Europe/Ljubljana', logLevel: 'debug' },
@@ -85,7 +83,6 @@ describe('settings service', () => {
         expect(publicSettings.stream.bitrateVideo).toBe(9000);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(false);
         expect(publicSettings.stream.announcementChannelId).toBe('123456789012345678');
-        expect(publicSettings.stream.subtitlePlaybackEnabled).toBe(true);
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: true,
             autoSkipIntro: true,
