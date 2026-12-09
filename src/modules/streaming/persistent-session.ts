@@ -298,7 +298,7 @@ export class PersistentStream {
             streamSetupComplete = true;
 
             if (demuxed.audio) {
-                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs());
+                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs(), this.videoStream?.firstFrameSent);
                 this.audioStream.reset();
             }
             videoStream.reset();

@@ -172,3 +172,6 @@ All profiles now tolerate corrupt input packets and avoid aborting on isolated d
 ## Streaming diagnostics
 
 Every 30 seconds, OrbisCast reports submitted frame rate, sender-call duration, paced and late frames, cumulative/max lateness, and audio/video presentation-timestamp offset. It also reports average and maximum FFmpeg demux packet-arrival gaps for video and audio. Packet-arrival gaps help distinguish upstream FFmpeg decode/encode stalls from Discord sender pacing delays; they are not an RTP packet-delivery counter.
+
+
+On startup, the audio sender waits for the first video frame before submitting its first audio packet, with a 1.5-second safety timeout if video does not arrive. This mirrors the first-frame synchronization used by Slopsoil while preventing an indefinite audio stall.

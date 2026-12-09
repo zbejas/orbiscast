@@ -48,10 +48,18 @@ export abstract class BaseMediaStream extends Writable {
     private maxLatenessMs = 0;
     private audioSkipRemainingMs: number;
     private audioStartDelayApplied = false;
+    private firstFrameResolve!: () => void;
+    private firstFrameSubmitted = false;
+    readonly firstFrameSent: Promise<void>;
 
-    constructor(private readonly track: 'video' | 'audio', private readonly audioSyncOffsetMs = 0) {
+    constructor(
+        private readonly track: 'video' | 'audio',
+        private readonly audioSyncOffsetMs = 0,
+        private readonly firstVideoFrameGate?: Promise<void>
+    ) {
         super({ objectMode: true, highWaterMark: 0 });
         this.audioSkipRemainingMs = Math.max(0, audioSyncOffsetMs);
+        this.firstFrameSent = new Promise(resolve => { this.firstFrameResolve = resolve; });
     }
 
     /** Returns delivery and pacing counters, optionally starting a fresh window. */
@@ -194,8 +202,16 @@ export abstract class BaseMediaStream extends Writable {
                 await sleep(-this.audioSyncOffsetMs);
                 if (generation !== this.generation) return;
             }
+            if (this.track === 'audio' && this.firstVideoFrameGate && !this.firstFrameSubmitted) {
+                await Promise.race([this.firstVideoFrameGate, sleep(1500)]);
+                if (generation !== this.generation) return;
+            }
             const sendStart = performance.now();
             await this.sendFrame(Buffer.from(data), frametime);
+            if (!this.firstFrameSubmitted) {
+                this.firstFrameSubmitted = true;
+                this.firstFrameResolve();
+            }
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
             const sendDuration = sendEnd - sendStart;
@@ -245,8 +261,8 @@ export class VideoStream extends BaseMediaStream {
 }
 
 export class AudioStream extends BaseMediaStream {
-    constructor(private readonly connection: MediaSender, audioSyncOffsetMs = 0) {
-        super('audio', audioSyncOffsetMs);
+    constructor(private readonly connection: MediaSender, audioSyncOffsetMs = 0, firstVideoFrameGate?: Promise<void>) {
+        super('audio', audioSyncOffsetMs, firstVideoFrameGate);
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {
