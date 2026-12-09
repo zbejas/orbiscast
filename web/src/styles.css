@@ -812,7 +812,8 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-scroller {
-    min-width: 210rem;
+    /* A wider time scale gives even 30-minute programmes enough room for a title. */
+    min-width: 360rem;
 }
 
 .oc-epg-channel {
@@ -856,7 +857,7 @@ dialog.oc-drawer::backdrop {
     background: linear-gradient(145deg, var(--color-surface-container-high), var(--color-surface-container));
     color: var(--color-text);
     text-align: left;
-    padding: 0.5rem 0.65rem;
+    padding: 0.65rem 0.75rem;
     font-size: 0.8rem;
     line-height: 1.3;
     transition:
@@ -864,6 +865,43 @@ dialog.oc-drawer::backdrop {
         border-color var(--oc-dur-short) var(--oc-ease-standard);
     cursor: pointer;
     min-height: 2.25rem;
+    isolation: isolate;
+}
+
+.oc-epg-artwork {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.48;
+}
+
+.oc-epg-artwork-shade {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg, rgb(10 12 16 / 0.94), rgb(10 12 16 / 0.62));
+    pointer-events: none;
+}
+
+.oc-epg-programme-content {
+    position: relative;
+    display: block;
+    min-width: 0;
+    z-index: 1;
+}
+
+.oc-epg-programme-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+    line-height: 1.25;
 }
 
 .oc-epg-programme:hover {
