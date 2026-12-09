@@ -33,6 +33,7 @@ import {
     shutdownStreamer,
 } from '../streaming';
 import { ProgrammeEmbedProcessor } from '../embeds/programme';
+import { classifyPlaybackCategory } from './voice-routing';
 import { formatChannelLabel } from '../../utils/channels';
 import { StreamerOnboarding } from '../setup/onboarding';
 import { buildBotInviteUrl } from '../setup/invite';
@@ -1127,25 +1128,6 @@ export class DiscordService {
     private emit(): void {
         this.events.emit('discord', this.getStatus());
     }
-}
-
-function classifyPlaybackCategory(group: string | null, title: string | null): string {
-    const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
-    const categories: Array<[RegExp, string]> = [
-        [/\\bncaaf\\b|\\bcollege football\\b/, 'NCAAF'],
-        [/\\bncaab\\b|\\bcollege basketball\\b/, 'NCAAB'],
-        [/\\bwnba\\b/, 'WNBA'],
-        [/\\batp\\b/, 'ATP'],
-        [/\\bwta\\b/, 'WTA'],
-        [/\\bnfl\\b|american football/, 'NFL'],
-        [/\\bnba\\b|basketball/, 'NBA'],
-        [/\\bnhl\\b|hockey/, 'NHL'],
-        [/\\bmlb\\b|baseball/, 'MLB'],
-        [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
-        [/\\btennis\\b/, 'Tennis'],
-        [/\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b|\\bmotorsport\\b/, 'Other Sports'],
-    ];
-    return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
 
 async function fetchDiscordIdentity(token: string, bot: boolean): Promise<{ id: string; tag: string }> {
