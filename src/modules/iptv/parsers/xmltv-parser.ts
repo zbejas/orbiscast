@@ -1,5 +1,6 @@
 import { createReadStream, promises as fs } from 'fs';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { getLogger } from '../../../utils/logger';
 import { parseDate } from '../utils';
