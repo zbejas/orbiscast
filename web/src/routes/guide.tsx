@@ -68,12 +68,14 @@ const TEAM_ABBREVIATIONS: Record<string, string> = {
     ATL: 'Atlanta', BOS: 'Boston', BUF: 'Buffalo', CHI: 'Chicago', CIN: 'Cincinnati',
     CLE: 'Cleveland', DAL: 'Dallas', DEN: 'Denver', DET: 'Detroit', GB: 'Green Bay',
     HOU: 'Houston', IND: 'Indianapolis', JAX: 'Jacksonville', KC: 'Kansas City',
-    LAC: 'LA Chargers', LAR: 'LA Rams', LV: 'Las Vegas', MIA: 'Miami', MIN: 'Minnesota',
+    LAC: 'LA', LAR: 'LA Rams', LV: 'Las Vegas', MIA: 'Miami', MIN: 'Minnesota',
     NE: 'New England', NO: 'New Orleans', NYG: 'NY Giants', NYJ: 'NY Jets',
     PHI: 'Philadelphia', PIT: 'Pittsburgh', SEA: 'Seattle', SF: 'San Francisco',
     TB: 'Tampa Bay', TEN: 'Tennessee', WAS: 'Washington', ARI: 'Arizona',
-    CAR: 'Carolina', MEM: 'Memphis', MIL: 'Milwaukee', PHX: 'Phoenix',
-    POR: 'Portland', SAC: 'Sacramento', TOR: 'Toronto', UTA: 'Utah',
+    CAR: 'Carolina', MEM: 'Memphis', MIL: 'Milwaukee', PHX: 'Phoenix', BKN: 'Brooklyn',
+    GSW: 'Golden State', NYK: 'New York', NOP: 'New Orleans', SAS: 'San Antonio',
+    POR: 'Portland', SAC: 'Sacramento', TOR: 'Toronto', UTA: 'Utah', CHC: 'Chicago',
+    CHW: 'Chicago', NYM: 'New York', STL: 'St. Louis', WSH: 'Washington',
     OKC: 'Oklahoma City', LAL: 'LA Lakers',
 };
 
