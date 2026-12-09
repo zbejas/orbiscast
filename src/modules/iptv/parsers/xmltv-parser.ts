@@ -113,9 +113,29 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
         logger.debug(`Streaming XMLTV file: ${stats.size} bytes`);
         await new Promise<void>((resolve, reject) => {
             const input = createReadStream(filePath);
-            input.once('error', reject);
-            parser.once('error', reject);
-            parser.once('end', resolve);
+            let gunzip: ReturnType<typeof createGunzip> | null = null;
+            let settled = false;
+            const destroyParser = parser as unknown as { destroy?: (error?: Error) => void };
+            const cleanup = () => {
+                input.destroy();
+                gunzip?.destroy();
+                destroyParser.destroy?.();
+            };
+            const fail = (error: unknown) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(error instanceof Error ? error : new Error(String(error)));
+            };
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+            };
+
+            input.once('error', fail);
+            parser.once('error', fail);
+            parser.once('end', finish);
             void (async () => {
                 const handle = await fs.open(filePath, 'r');
                 const signature = Buffer.alloc(2);
@@ -123,8 +143,8 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
                     const { bytesRead } = await handle.read(signature, 0, 2, 0);
                     const isGzip = bytesRead === 2 && signature[0] === 0x1f && signature[1] === 0x8b;
                     if (isGzip) {
-                        const gunzip = createGunzip();
-                        gunzip.once('error', reject);
+                        gunzip = createGunzip();
+                        gunzip.once('error', fail);
                         input.pipe(gunzip).pipe(parser as unknown as NodeJS.WritableStream);
                     } else {
                         input.pipe(parser as unknown as NodeJS.WritableStream);
@@ -132,7 +152,7 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
                 } finally {
                     await handle.close();
                 }
-            })().catch(reject);
+            })().catch(fail);
         });
     } catch (error) {
         logger.error(`XMLTV streaming parse failed: ${error}`);

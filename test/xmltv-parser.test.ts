@@ -104,4 +104,12 @@ describe('extractXMLTVData', () => {
         expect(parsed.channels).toEqual([]);
         expect(parsed.programmes).toEqual([]);
     });
+
+    it('cleans up the input stream when malformed XML causes a parser error', async () => {
+        const malformedPath = join(workDir, 'malformed.xml');
+        await writeFile(malformedPath, '<tv><channel id="broken"><display-name>Broken', 'utf8');
+        const parsed = await extractXMLTVData(malformedPath);
+        expect(parsed.channels).toEqual([]);
+        expect(parsed.programmes).toEqual([]);
+    });
 });
