@@ -849,12 +849,13 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-programme {
+    --oc-epg-accent: var(--color-outline-variant);
     position: absolute;
     inset-block: 5px;
     overflow: hidden;
-    border: 1px solid var(--color-outline-variant);
+    border: 1px solid color-mix(in srgb, var(--oc-epg-accent) 58%, var(--color-outline-variant));
     border-radius: 10px;
-    background: linear-gradient(145deg, var(--color-surface-container-high), var(--color-surface-container));
+    background: color-mix(in srgb, var(--oc-epg-accent) 22%, var(--color-surface-container));
     color: var(--color-text);
     text-align: left;
     padding: 0.65rem 0.75rem;
@@ -862,11 +863,20 @@ dialog.oc-drawer::backdrop {
     line-height: 1.3;
     transition:
         background-color var(--oc-dur-short) var(--oc-ease-standard),
-        border-color var(--oc-dur-short) var(--oc-ease-standard);
+        border-color var(--oc-dur-short) var(--oc-ease-standard),
+        box-shadow var(--oc-dur-short) var(--oc-ease-standard);
     cursor: pointer;
     min-height: 2.25rem;
     isolation: isolate;
 }
+
+.oc-epg-programme[data-kind="movie"] { --oc-epg-accent: #8b5cf6; }
+.oc-epg-programme[data-kind="series"] { --oc-epg-accent: #3b82f6; }
+.oc-epg-programme[data-kind="sports"] { --oc-epg-accent: #16a34a; }
+.oc-epg-programme[data-kind="news"] { --oc-epg-accent: #dc5252; }
+.oc-epg-programme[data-kind="documentary"] { --oc-epg-accent: #0d9488; }
+.oc-epg-programme[data-kind="kids"] { --oc-epg-accent: #d69e2e; }
+.oc-epg-programme[data-kind="music"] { --oc-epg-accent: #db2777; }
 
 .oc-epg-artwork {
     position: absolute;
@@ -882,7 +892,10 @@ dialog.oc-drawer::backdrop {
     position: absolute;
     inset: 0;
     z-index: 0;
-    background: linear-gradient(90deg, rgb(10 12 16 / 0.94), rgb(10 12 16 / 0.62));
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--oc-epg-accent) 34%, rgb(10 12 16 / 0.94)),
+        color-mix(in srgb, var(--oc-epg-accent) 20%, rgb(10 12 16 / 0.62))
+    );
     pointer-events: none;
 }
 
@@ -905,12 +918,12 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-programme[data-artwork="true"] {
-    background: rgb(10 12 16 / 0.18);
+    background: color-mix(in srgb, var(--oc-epg-accent) 28%, rgb(10 12 16 / 0.18));
 }
 
 .oc-epg-programme:hover {
-    background: var(--color-surface-container-highest);
-    border-color: var(--color-border-strong);
+    background: color-mix(in srgb, var(--oc-epg-accent) 34%, var(--color-surface-container-highest));
+    border-color: color-mix(in srgb, var(--oc-epg-accent) 78%, white);
     box-shadow: 0 3px 12px rgb(0 0 0 / 0.18);
     z-index: 2;
 }
@@ -922,11 +935,8 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-programme[data-current="true"] {
-    border-color: color-mix(in srgb, var(--color-blurple) 55%, var(--color-outline-variant));
-    background: linear-gradient(145deg,
-        color-mix(in srgb, var(--color-primary-container) 82%, var(--color-surface-container)),
-        color-mix(in srgb, var(--color-primary-container) 58%, var(--color-surface-container))
-    );
+    border-color: color-mix(in srgb, var(--oc-epg-accent) 82%, white);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-epg-accent) 48%, transparent);
 }
 
 /* Posters */
