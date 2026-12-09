@@ -50,6 +50,8 @@ export interface MediaIntroMarker {
 export interface MediaItemDetail extends MediaItem {
     /** Provider media source id for playback. */
     mediaSourceId: string | null;
+    /** Original media container reported by the provider (e.g. mkv, mp4). */
+    container?: string | null;
     /** Original server-side file path, usable only when mounted in this container. */
     mediaPath?: string | null;
     /** Provider media part id used for stream selection, when the provider exposes one. */

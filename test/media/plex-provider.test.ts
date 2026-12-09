@@ -80,7 +80,10 @@ describe('PlexProvider subtitle selection', () => {
         providers.push(provider);
 
         const prepared = await provider.preparePlayback({
-            item: detail(),
+            item: { ...detail(), type: 'movie', streams: [...detail().streams, {
+                id: 1730600, index: 0, type: 'audio', codec: 'aac', language: 'eng',
+                displayTitle: 'English', default: true, forced: false, burnable: false,
+            }] },
             quality: '1080p-8',
             subtitleStreamIndex: 13,
             offsetSeconds: 10,
@@ -91,10 +94,12 @@ describe('PlexProvider subtitle selection', () => {
         const selection = new URL(requests[0] ?? "", `http://127.0.0.1:${address.port}`);
         expect(selection.pathname).toBe('/library/parts/363332');
         expect(selection.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(selection.searchParams.get('audioStreamID')).toBe('1730600');
 
         const decision = new URL(requests[1] ?? "", `http://127.0.0.1:${address.port}`);
         expect(decision.pathname).toBe('/video/:/transcode/universal/decision');
         expect(decision.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(decision.searchParams.get('audioStreamID')).toBe('1730600');
         expect(decision.searchParams.get('session')).toBe('session-1');
         expect(decision.searchParams.get('subtitles')).toBe('burn');
 
@@ -102,6 +107,7 @@ describe('PlexProvider subtitle selection', () => {
         expect(url.pathname).toBe('/video/:/transcode/universal/start.mkv');
         expect(url.searchParams.get('subtitles')).toBe('burn');
         expect(url.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(url.searchParams.get('audioStreamID')).toBe('1730600');
         expect(url.searchParams.get('subtitleSize')).toBe('100');
     });
 

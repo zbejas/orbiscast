@@ -786,7 +786,7 @@ export function createApp(services: AppServices) {
                 .find(item => item.startTimestamp <= now && item.stopTimestamp >= now)
             : undefined;
         const category = programme?.category || channel.groupTitle || channel.name;
-        const voiceChannelId = input.voiceChannelId ?? services.discord.resolveVoiceChannel(input.guildId, category);
+        const voiceChannelId = input.voiceChannelId ?? services.discord.resolveVoiceChannel(input.guildId, category, `${channel.name} ${programme?.title ?? ''} ${channel.groupTitle ?? ''}`);
         const voiceChannel = guild.voiceChannels.find(item => item.id === voiceChannelId);
         if (!voiceChannel) {
             res.status(409).json({

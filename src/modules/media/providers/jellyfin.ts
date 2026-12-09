@@ -9,6 +9,7 @@ import {
 import type { JellyfinRawItem } from '../../jellyfin/types';
 import { AuthProxy } from '../auth-proxy';
 import { MEDIA_QUALITY_PRESETS } from '../quality';
+import { selectEnglishAudioStream } from '../audio-selection';
 import type {
     MediaItem,
     MediaItemDetail,
@@ -108,7 +109,11 @@ export class JellyfinProvider implements MediaProvider {
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const quality = MEDIA_QUALITY_PRESETS[input.quality];
         const hasBurnedSubtitle = input.subtitleStreamIndex !== null && input.subtitleStreamIndex !== undefined;
-        const localPath = !hasBurnedSubtitle ? readableLocalMediaPath(input.item.mediaPath) : null;
+        const englishAudio = input.item.type === 'movie' ? selectEnglishAudioStream(input.item.streams) : null;
+        // Movies go through Jellyfin so local Direct Play cannot bypass audio selection.
+        const localPath = !hasBurnedSubtitle && input.item.type !== 'movie'
+            ? readableLocalMediaPath(input.item.mediaPath)
+            : null;
         if (localPath) {
             const inputOptions = input.offsetSeconds > 0
                 ? ['-ss', input.offsetSeconds.toFixed(3)]
@@ -124,6 +129,9 @@ export class JellyfinProvider implements MediaProvider {
         );
         const params = url.searchParams;
         params.set('MediaSourceId', input.item.mediaSourceId ?? input.item.itemId);
+        if (englishAudio?.index !== null && englishAudio?.index !== undefined) {
+            params.set('AudioStreamIndex', String(englishAudio.index));
+        }
         params.set('PlaySessionId', input.sessionId);
         params.set('DeviceId', this.options.clientIdentifier);
         if (hasBurnedSubtitle) {

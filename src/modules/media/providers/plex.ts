@@ -8,6 +8,7 @@ import {
 } from '../../plex';
 import { buildStopSessionUrl, buildTranscodeDecisionUrl, buildTranscodeUrl } from '../../plex/transcode';
 import type { MediaSourceKind } from '../../../shared/types';
+import { selectEnglishAudioStream } from '../audio-selection';
 import { AuthProxy } from '../auth-proxy';
 import type {
     MediaItem,
@@ -113,11 +114,13 @@ export class PlexProvider implements MediaProvider {
 
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const proxyBase = await this.ensureProxy();
+        const englishAudio = input.item.type === 'movie' ? selectEnglishAudioStream(input.item.streams) : null;
+        const audioStreamId = englishAudio?.id ?? null;
         const subtitleStreamId = plexSubtitleStreamId(
             input.item.streams,
             input.subtitleStreamIndex
         );
-        await this.selectStreams(input.item.partId, subtitleStreamId);
+        await this.selectStreams(input.item.partId, subtitleStreamId, audioStreamId);
         const url = buildTranscodeUrl({
             baseUrl: proxyBase,
             token: null,
@@ -127,6 +130,7 @@ export class PlexProvider implements MediaProvider {
             partIndex: 0,
             quality: input.quality,
             subtitleStreamId,
+            audioStreamId,
             offsetSeconds: input.offsetSeconds,
             sessionId: input.sessionId,
         });
@@ -173,11 +177,13 @@ export class PlexProvider implements MediaProvider {
      */
     private async selectStreams(
         partId: string | null,
-        subtitleStreamId: number | null
+        subtitleStreamId: number | null,
+        audioStreamId: number | null
     ): Promise<void> {
         if (!partId) return;
         const url = new URL(`/library/parts/${encodeURIComponent(partId)}`, this.options.baseUrl);
         url.searchParams.set('subtitleStreamID', String(subtitleStreamId ?? 0));
+        if (audioStreamId !== null) url.searchParams.set('audioStreamID', String(audioStreamId));
         const response = await fetch(url, {
             method: 'PUT',
             headers: this.plexHeaders(),
@@ -270,7 +276,7 @@ export class PlexProvider implements MediaProvider {
             index: stream.index,
             type: stream.type === 'audio' || stream.type === 'subtitle' ? stream.type : 'video',
             codec: stream.codec,
-            language: stream.language,
+            language: stream.language ?? stream.languageCode ?? stream.languageTag,
             displayTitle: stream.displayTitle ?? stream.title,
             default: stream.default,
             forced: stream.forced,
