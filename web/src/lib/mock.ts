@@ -108,6 +108,7 @@ let settings: SettingsDto = {
         defaultStreamTimeout: 10,
         announcePlaybackStarts: true,
         announcementChannelId: '1579566421741011017',
+        subtitlePlaybackEnabled: false,
         ffmpegProfile: 'default',
         ffmpegMediaProfile: 'default',
     },

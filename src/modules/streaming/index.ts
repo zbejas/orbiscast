@@ -1,6 +1,5 @@
 import { Client } from '@lng2004/discord.js-selfbot-v13';
 import {
-    Encoders,
     GatewayOpCodes,
     Streamer,
     Utils,
@@ -9,7 +8,9 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { buildScaleFilter, profileEncoderPreset, profileInputOptions, type FfmpegProfile } from './ffmpeg';
+import { buildScaleFilter, profileInputOptions, type FfmpegProfile } from './ffmpeg';
+import { selectVideoEncoder } from './encoder';
+import { resolveHlsMasterVariant } from './hls-variant';
 import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -560,8 +561,20 @@ export async function startStreaming(
     await stopStreaming();
 
     const profile = settings.ffmpegProfile;
-    const preset = profileEncoderPreset(profile);
-    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
+    // Direct/remux mode must not be redirected to a potentially incompatible
+    // variant. Let FFmpeg handle the original master when transcoding is off.
+    const hlsVariant = settings.disableTranscode
+        ? null
+        : await resolveHlsMasterVariant(channelEntry.url, options.headers ?? {});
+    const sourceUrl = hlsVariant?.url ?? channelEntry.url;
+    if (hlsVariant?.externalAudioIgnored) {
+        logger.warn('Ignoring the external HLS audio rendition because ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO=1');
+    }
+    if (hlsVariant) {
+        logger.info(`Selected HLS variant ${hlsVariant.width}x${hlsVariant.height} at ${Math.round(hlsVariant.bandwidth / 1000)} kbps`);
+    }
+    const encoderSelection = await selectVideoEncoder(profile, settings.disableTranscode ? 'software' : undefined, undefined, settings.disableTranscode ? async () => false : undefined);
+    logger.info(`Using ${encoderSelection.kind === 'software' ? `software (${encoderSelection.softwareCodec})` : encoderSelection.kind} encoder for IPTV playback${encoderSelection.fallbackSoftwareCodec ? `; software fallback: ${encoderSelection.fallbackSoftwareCodec}` : ''}`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -570,13 +583,15 @@ export async function startStreaming(
     logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
 
     try {
-        return await session.start(channelEntry.url, {
+        return await session.start(sourceUrl, {
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
-            encoder,
+            encoder: encoderSelection.encoder,
+            encoderKind: encoderSelection.kind,
+            fallbackEncoder: encoderSelection.fallbackEncoder,
             inputOptions: [
-                ...profileInputOptions(profile, 'iptv', channelEntry.url),
+                ...profileInputOptions(profile, 'iptv', sourceUrl),
                 ...(options.inputOptions ?? []),
             ],
             ffmpegProfile: profile,
@@ -623,8 +638,8 @@ export async function startMediaStreaming(
     await stopStreaming();
 
     const mediaProfile = settings.ffmpegMediaProfile;
-    const preset = profileEncoderPreset(mediaProfile);
-    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
+    const encoderSelection = await selectVideoEncoder(mediaProfile, settings.disableTranscode ? 'software' : undefined, undefined, settings.disableTranscode ? async () => false : undefined);
+    logger.info(`Using ${encoderSelection.kind === 'software' ? `software (${encoderSelection.softwareCodec})` : encoderSelection.kind} encoder for on-demand playback${encoderSelection.fallbackSoftwareCodec ? `; software fallback: ${encoderSelection.fallbackSoftwareCodec}` : ''}`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -636,7 +651,9 @@ export async function startMediaStreaming(
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
-            encoder,
+            encoder: encoderSelection.encoder,
+            encoderKind: encoderSelection.kind,
+            fallbackEncoder: encoderSelection.fallbackEncoder,
             // On-demand media keeps the library's buffering. Low-latency
             // input flags force `low_delay` on sources that can contain
             // B-frames, and reading with `-re` leaves the demuxer without the

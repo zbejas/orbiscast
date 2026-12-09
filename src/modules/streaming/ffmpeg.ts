@@ -17,11 +17,24 @@ export const FFMPEG_LOG_LINES = 25;
  */
 export const AUDIO_SYNC_OPTIONS = ['-af', 'aresample=async=1000:first_pts=0'];
 
+/** Optional calibrated audio offset. Positive drops initial audio; negative delays audio. */
+export function audioSyncOffsetMs(value = process.env.ORBISCAST_AV_SYNC_MS): number {
+    if (!value?.trim()) return 0;
+    const parsed = Number(value.trim());
+    if (!Number.isFinite(parsed)) return 0;
+    return Math.max(-5000, Math.min(5000, Math.trunc(parsed)));
+}
+
 /**
  * The Discord video-stream library's normal GOP is one second. Keep OrbisCast
  * aligned with that recovery cadence rather than lengthening keyframe spacing.
  */
 export const KEYFRAME_INTERVAL_SECONDS = 1;
+
+/** Discord's SPS rewrite advertises zero frame reordering; encoders must match. */
+export const REALTIME_VIDEO_OPTIONS = ['-bf', '0'];
+/** NVENC's low-latency tune complements the no-B-frame output constraint. */
+export const NVENC_REALTIME_OPTIONS = ['-tune', 'll'];
 export const KEYFRAME_OPTIONS = [
     '-force_key_frames',
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,
@@ -52,9 +65,6 @@ export function profileInputOptions(
     source: FfmpegSourceType = 'iptv',
     sourceUrl = ''
 ): string[] {
-    if (source !== 'iptv') return [];
-    if (profile === 'low-latency') return [...LOW_LATENCY_INPUT_OPTIONS];
-
     const normalizedUrl = sourceUrl.toLowerCase();
     const isHttp = normalizedUrl.startsWith('http://') || normalizedUrl.startsWith('https://');
     const reconnectOptions = isHttp
@@ -64,10 +74,28 @@ export function profileInputOptions(
             '-reconnect_delay_max', profile === 'iptv-resilience' ? '10' : '5',
         ]
         : [];
+    const decodeResilience = ['-max_error_rate', '1'];
+    const discardCorrupt = ['-fflags', '+discardcorrupt'];
+
+    if (source === 'media') {
+        return [...discardCorrupt, ...decodeResilience, ...reconnectOptions];
+    }
+
+    if (profile === 'low-latency') {
+        return [
+            '-fflags', '+nobuffer+discardcorrupt',
+            '-flags', 'low_delay',
+            '-flush_packets', '1',
+            '-max_delay', '100000',
+            ...decodeResilience,
+            ...reconnectOptions,
+        ];
+    }
 
     if (profile === 'smooth') {
         return [
             '-fflags', '+genpts+discardcorrupt',
+            ...decodeResilience,
             '-rw_timeout', '20000000',
             ...reconnectOptions,
         ];
@@ -76,6 +104,7 @@ export function profileInputOptions(
     if (profile === 'iptv-resilience') {
         return [
             '-fflags', '+genpts+discardcorrupt',
+            ...decodeResilience,
             '-probesize', '5000000',
             '-analyzeduration', '5000000',
             '-rw_timeout', '30000000',
@@ -91,7 +120,7 @@ export function profileInputOptions(
         ];
     }
 
-    return [];
+    return [...discardCorrupt, ...decodeResilience, ...reconnectOptions];
 }
 
 /** Output muxing options are kept small to avoid needless queue growth. */

@@ -19,6 +19,17 @@ interface MediaSender {
     sendAudioFrame(frame: Buffer, frametime: number): void;
 }
 
+export interface MediaStreamMetrics {
+    track: 'video' | 'audio';
+    framesSubmitted: number;
+    sendTimeMs: number;
+    maxSendTimeMs: number;
+    pacedFrames: number;
+    lateFrames: number;
+    latenessMs: number;
+    maxLatenessMs: number;
+}
+
 export abstract class BaseMediaStream extends Writable {
     private ptsValue?: number;
     private startTime?: number;
@@ -28,9 +39,53 @@ export abstract class BaseMediaStream extends Writable {
     private idleWaiters: Array<() => void> = [];
     private pausedWaiters: Array<() => void> = [];
     private paused = false;
+    private framesSubmitted = 0;
+    private sendTimeMs = 0;
+    private maxSendTimeMs = 0;
+    private pacedFrames = 0;
+    private lateFrames = 0;
+    private latenessMs = 0;
+    private maxLatenessMs = 0;
+    private audioSkipRemainingMs: number;
+    private audioStartDelayApplied = false;
+    private firstFrameResolve!: () => void;
+    private firstFrameSubmitted = false;
+    private firstVideoFrameGate?: Promise<void>;
+    firstFrameSent: Promise<void>;
 
-    constructor() {
+    constructor(
+        private readonly track: 'video' | 'audio',
+        private readonly audioSyncOffsetMs = 0,
+        firstVideoFrameGate?: Promise<void>
+    ) {
         super({ objectMode: true, highWaterMark: 0 });
+        this.firstVideoFrameGate = firstVideoFrameGate;
+        this.audioSkipRemainingMs = Math.max(0, audioSyncOffsetMs);
+        this.firstFrameSent = new Promise(resolve => { this.firstFrameResolve = resolve; });
+    }
+
+    /** Returns delivery and pacing counters, optionally starting a fresh window. */
+    getMetrics(reset = false): MediaStreamMetrics {
+        const metrics: MediaStreamMetrics = {
+            track: this.track,
+            framesSubmitted: this.framesSubmitted,
+            sendTimeMs: this.sendTimeMs,
+            maxSendTimeMs: this.maxSendTimeMs,
+            pacedFrames: this.pacedFrames,
+            lateFrames: this.lateFrames,
+            latenessMs: this.latenessMs,
+            maxLatenessMs: this.maxLatenessMs,
+        };
+        if (reset) {
+            this.framesSubmitted = 0;
+            this.sendTimeMs = 0;
+            this.maxSendTimeMs = 0;
+            this.pacedFrames = 0;
+            this.lateFrames = 0;
+            this.latenessMs = 0;
+            this.maxLatenessMs = 0;
+        }
+        return metrics;
     }
 
     get pts(): number | undefined {
@@ -41,8 +96,18 @@ export abstract class BaseMediaStream extends Writable {
      * Clears pacing state when the source is replaced. Packets still queued
      * from the old source finish their write but no longer affect pacing.
      */
-    reset(): void {
+    reset(firstVideoFrameGate?: Promise<void>): void {
         this.generation++;
+        // Release any writer waiting on the previous source's first-frame gate,
+        // then create a fresh signal for the new source generation.
+        this.firstFrameResolve();
+        this.firstFrameSubmitted = false;
+        this.firstFrameSent = new Promise(resolve => { this.firstFrameResolve = resolve; });
+        if (this.track === 'audio' && firstVideoFrameGate) {
+            this.firstVideoFrameGate = firstVideoFrameGate;
+        }
+        this.audioSkipRemainingMs = Math.max(0, this.audioSyncOffsetMs);
+        this.audioStartDelayApplied = false;
         this.ptsValue = undefined;
         this.startTime = undefined;
         this.startPts = undefined;
@@ -140,10 +205,31 @@ export abstract class BaseMediaStream extends Writable {
 
             const frametime = Math.max(0, (Number(duration) / timeBase.den) * timeBase.num * 1000);
             const framePts = (Number(pts) / timeBase.den) * timeBase.num * 1000;
+            if (this.track === 'audio' && this.audioSyncOffsetMs > 0 && this.audioSkipRemainingMs > 0) {
+                this.audioSkipRemainingMs -= frametime;
+                return;
+            }
+            if (this.track === 'audio' && this.audioSyncOffsetMs < 0 && !this.audioStartDelayApplied) {
+                this.audioStartDelayApplied = true;
+                await sleep(-this.audioSyncOffsetMs);
+                if (generation !== this.generation) return;
+            }
+            if (this.track === 'audio' && this.firstVideoFrameGate && !this.firstFrameSubmitted) {
+                await Promise.race([this.firstVideoFrameGate, sleep(1500)]);
+                if (generation !== this.generation) return;
+            }
             const sendStart = performance.now();
             await this.sendFrame(Buffer.from(data), frametime);
+            if (!this.firstFrameSubmitted) {
+                this.firstFrameSubmitted = true;
+                this.firstFrameResolve();
+            }
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
+            const sendDuration = sendEnd - sendStart;
+            this.framesSubmitted++;
+            this.sendTimeMs += sendDuration;
+            this.maxSendTimeMs = Math.max(this.maxSendTimeMs, sendDuration);
 
             this.ptsValue = framePts;
             this.emit('pts', this.ptsValue);
@@ -155,7 +241,17 @@ export abstract class BaseMediaStream extends Writable {
 
             // Never sleep to catch up. A late frame is sent immediately; only
             // frames that are ahead of their media-clock deadline are paced.
-            if (delay > 0) await sleep(delay);
+            if (delay > 1) {
+                this.pacedFrames++;
+                await sleep(delay);
+            } else if (delay < -1) {
+                // Ignore sub-millisecond scheduler jitter so normal timing
+                // variance is not reported as a genuinely late frame.
+                const lateness = -delay;
+                this.lateFrames++;
+                this.latenessMs += lateness;
+                this.maxLatenessMs = Math.max(this.maxLatenessMs, lateness);
+            }
         } finally {
             frame.free();
         }
@@ -168,7 +264,7 @@ export abstract class BaseMediaStream extends Writable {
 
 export class VideoStream extends BaseMediaStream {
     constructor(private readonly connection: MediaSender) {
-        super();
+        super('video');
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {
@@ -177,8 +273,8 @@ export class VideoStream extends BaseMediaStream {
 }
 
 export class AudioStream extends BaseMediaStream {
-    constructor(private readonly connection: MediaSender) {
-        super();
+    constructor(private readonly connection: MediaSender, audioSyncOffsetMs = 0, firstVideoFrameGate?: Promise<void>) {
+        super('audio', audioSyncOffsetMs, firstVideoFrameGate);
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {

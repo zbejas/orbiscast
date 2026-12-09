@@ -1,7 +1,8 @@
 import type { Readable } from 'node:stream';
 import { demux, Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
+import { shouldFallbackToSoftware, type VideoEncoderKind } from './encoder';
 import { AudioStream, VideoStream } from './media-stream';
-import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, KEYFRAME_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, audioSyncOffsetMs, KEYFRAME_OPTIONS, NVENC_REALTIME_OPTIONS, REALTIME_VIDEO_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -27,6 +28,8 @@ export interface PersistentStreamOptions {
     bitrateVideo: number;
     bitrateVideoMax: number;
     encoder: ReturnType<typeof Encoders.software>;
+    encoderKind: VideoEncoderKind;
+    fallbackEncoder?: ReturnType<typeof Encoders.software>;
     inputOptions: string[];
     ffmpegProfile: FfmpegProfile;
     headers: Record<string, string>;
@@ -49,6 +52,12 @@ interface ActiveSource {
     startedAt: number;
     lastVideoPacketAt: number;
     lastAudioPacketAt: number;
+    videoPacketGapCount: number;
+    videoPacketGapTotalMs: number;
+    maxVideoPacketGapMs: number;
+    audioPacketGapCount: number;
+    audioPacketGapTotalMs: number;
+    maxAudioPacketGapMs: number;
     hasAudio: boolean;
     watchdog: ReturnType<typeof setInterval> | null;
     recoveryInFlight: boolean;
@@ -72,6 +81,9 @@ export class PersistentStream {
     private paused = false;
     private recoveryAttempts = 0;
     private queue: Promise<void> = Promise.resolve();
+    private metricsInterval: ReturnType<typeof setInterval> | null = null;
+    private metricsWindowStartedAt = 0;
+    private softwareFallbackAttempted = false;
 
     constructor(private readonly streamer: Streamer) {}
 
@@ -87,6 +99,7 @@ export class PersistentStream {
         this.stopped = false;
         this.paused = false;
         this.recoveryAttempts = 0;
+        this.softwareFallbackAttempted = false;
         const session = new Promise<StreamResult>(resolve => {
             this.resolveSession = resolve;
         });
@@ -220,6 +233,8 @@ export class PersistentStream {
                     ...(this.options.scaleFilter && !this.options.noTranscoding
                         ? ['-vf', this.options.scaleFilter]
                         : []),
+                    ...(!this.options.noTranscoding ? REALTIME_VIDEO_OPTIONS : []),
+                    ...(!this.options.noTranscoding && this.options.encoderKind === 'nvenc' ? NVENC_REALTIME_OPTIONS : []),
                     ...(!this.options.noTranscoding ? KEYFRAME_OPTIONS : []),
                     ...(!this.options.noTranscoding ? AUDIO_SYNC_OPTIONS : []),
                     ...profileOutputOptions(this.options.ffmpegProfile),
@@ -230,6 +245,7 @@ export class PersistentStream {
         const ffmpeg = prepared.promise as FfmpegProcess;
         const ffmpegLog: string[] = [];
         let ffmpegTailLogged = false;
+        let videoPacketSeen = false;
         const logFfmpegTail = () => {
             if (ffmpegTailLogged || ffmpegLog.length === 0) return;
             ffmpegTailLogged = true;
@@ -279,12 +295,13 @@ export class PersistentStream {
 
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
-
-            if (demuxed.audio) {
-                this.audioStream ??= new AudioStream(connection);
-                this.audioStream.reset();
-            }
+            // Re-arm the video first-frame signal for every source (including
+            // seeks and subtitle-track swaps), then gate this source's audio on it.
             videoStream.reset();
+            if (demuxed.audio) {
+                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs(), videoStream.firstFrameSent);
+                this.audioStream.reset(videoStream.firstFrameSent);
+            }
 
             const source: ActiveSource = {
                 output: prepared.output,
@@ -297,13 +314,34 @@ export class PersistentStream {
                 startedAt: Date.now(),
                 lastVideoPacketAt: Date.now(),
                 lastAudioPacketAt: Date.now(),
+                videoPacketGapCount: 0,
+                videoPacketGapTotalMs: 0,
+                maxVideoPacketGapMs: 0,
+                audioPacketGapCount: 0,
+                audioPacketGapTotalMs: 0,
+                maxAudioPacketGapMs: 0,
                 hasAudio: Boolean(demuxed.audio),
                 watchdog: null,
                 recoveryInFlight: false,
             };
             this.source = source;
-            source.video.on('data', () => { source.lastVideoPacketAt = Date.now(); });
-            source.audio?.on('data', () => { source.lastAudioPacketAt = Date.now(); });
+            source.video.on('data', () => {
+                videoPacketSeen = true;
+                const now = Date.now();
+                const gap = Math.max(0, now - source.lastVideoPacketAt);
+                source.videoPacketGapCount++;
+                source.videoPacketGapTotalMs += gap;
+                source.maxVideoPacketGapMs = Math.max(source.maxVideoPacketGapMs, gap);
+                source.lastVideoPacketAt = now;
+            });
+            source.audio?.on('data', () => {
+                const now = Date.now();
+                const gap = Math.max(0, now - source.lastAudioPacketAt);
+                source.audioPacketGapCount++;
+                source.audioPacketGapTotalMs += gap;
+                source.maxAudioPacketGapMs = Math.max(source.maxAudioPacketGapMs, gap);
+                source.lastAudioPacketAt = now;
+            });
             source.watchdog = setInterval(() => { void this.checkSourceHealth(source); }, 5_000);
             source.watchdog.unref();
             const finish = () => {
@@ -334,6 +372,7 @@ export class PersistentStream {
             if (source.audio && this.audioStream) {
                 source.audio.pipe(this.audioStream, { end: false });
             }
+            this.startMetricsReporting();
         } catch (error) {
             abort.abort();
             try {
@@ -341,7 +380,31 @@ export class PersistentStream {
             } catch {
                 // The aborted FFmpeg process is expected to fail.
             }
+            // A failure after demux setup can still leave pipes and a watchdog
+            // attached. Tear down that source before retrying or returning.
+            if (this.source?.abort === abort) {
+                await this.stopSource();
+            } else {
+                prepared.output.destroy();
+            }
             logFfmpegTail();
+            const failureDetails = `${String(error)}\n${ffmpegLog.join('\n')}`;
+            if (
+                this.options?.fallbackEncoder &&
+                shouldFallbackToSoftware(
+                    this.options.encoderKind,
+                    failureDetails,
+                    videoPacketSeen,
+                    this.softwareFallbackAttempted
+                )
+            ) {
+                const failedEncoder = this.options.encoderKind;
+                this.softwareFallbackAttempted = true;
+                this.options.encoder = this.options.fallbackEncoder;
+                this.options.encoderKind = 'software';
+                logger.warn(`Hardware encoder ${failedEncoder} failed before video startup; retrying with software encoding`);
+                return this.startSource(url, initial);
+            }
             throw error;
         }
     }
@@ -418,7 +481,64 @@ export class PersistentStream {
         }
     }
 
+    private startMetricsReporting(): void {
+        if (this.metricsInterval) return;
+        this.metricsWindowStartedAt = performance.now();
+        this.metricsInterval = setInterval(() => {
+            const now = performance.now();
+            const windowSeconds = Math.max(0.001, (now - this.metricsWindowStartedAt) / 1000);
+            this.metricsWindowStartedAt = now;
+            for (const stream of [this.videoStream, this.audioStream]) {
+                if (!stream) continue;
+                const metrics = stream.getMetrics(true);
+                if (metrics.framesSubmitted === 0) continue;
+                const averageSendMs = metrics.sendTimeMs / metrics.framesSubmitted;
+                const framesPerSecond = metrics.framesSubmitted / windowSeconds;
+                logger.info(
+                    `Discord ${metrics.track} delivery: ${metrics.framesSubmitted} frames submitted (${framesPerSecond.toFixed(1)} fps over ${windowSeconds.toFixed(1)}s), ` +
+                    `send-call avg/max ${averageSendMs.toFixed(2)}/${metrics.maxSendTimeMs.toFixed(2)}ms, ` +
+                    `paced ${metrics.pacedFrames}, late ${metrics.lateFrames}, ` +
+                    `late total/max ${metrics.latenessMs.toFixed(1)}/${metrics.maxLatenessMs.toFixed(1)}ms`
+                );
+            }
+            const source = this.source;
+            if (source && source.videoPacketGapCount > 0) {
+                const videoAverage = source.videoPacketGapTotalMs / source.videoPacketGapCount;
+                const audioAverage = source.audioPacketGapCount > 0
+                    ? source.audioPacketGapTotalMs / source.audioPacketGapCount
+                    : 0;
+                logger.info(
+                    `FFmpeg demux packet gaps: video avg/max ${videoAverage.toFixed(1)}/${source.maxVideoPacketGapMs.toFixed(1)}ms` +
+                    (source.hasAudio
+                        ? `, audio avg/max ${audioAverage.toFixed(1)}/${source.maxAudioPacketGapMs.toFixed(1)}ms`
+                        : '')
+                );
+                source.videoPacketGapCount = 0;
+                source.videoPacketGapTotalMs = 0;
+                source.maxVideoPacketGapMs = 0;
+                source.audioPacketGapCount = 0;
+                source.audioPacketGapTotalMs = 0;
+                source.maxAudioPacketGapMs = 0;
+            }
+            const videoPts = this.videoStream?.pts;
+            const audioPts = this.audioStream?.pts;
+            if (videoPts !== undefined && audioPts !== undefined) {
+                const offsetMs = videoPts - audioPts;
+                const relation = offsetMs >= 0 ? 'ahead of' : 'behind';
+                logger.info(
+                    `Discord A/V PTS offset: video ${relation} audio by ${Math.abs(offsetMs).toFixed(1)}ms`
+                );
+            }
+        }, 30_000);
+        this.metricsInterval.unref();
+    }
+
     private cleanupConnection(): void {
+        if (this.metricsInterval) {
+            clearInterval(this.metricsInterval);
+            this.metricsInterval = null;
+        }
+        this.metricsWindowStartedAt = 0;
         const connection = this.connection;
         this.connection = null;
         this.options = null;
