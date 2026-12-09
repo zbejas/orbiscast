@@ -1,0 +1,60 @@
+# Node modules
+node_modules
+
+# Bun cache
+.bun
+
+# Logs
+logs
+*.log
+
+# dotenv environment variable files
+.env
+.env.*
+
+# Output directories
+out
+dist
+
+# Coverage directory
+coverage
+
+# Temporary files
+*.tmp
+*.swp
+
+# Docker files
+Dockerfile
+compose.yml
+compose.build.yml
+
+# Git
+.git
+.gitignore
+
+# IDE configurations
+.idea
+.vscode
+
+# Data and cache 
+data
+cache
+build
+
+
+# Workspace installs and build output
+**/node_modules
+**/dist
+.tmp
+test-results
+playwright-report
+blob-report
+.playwright-mcp
+web/node_modules
+web/dist
+
+# Tooling and project context that the image does not need
+.impeccable
+.github
+docs
+test

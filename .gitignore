@@ -1,0 +1,50 @@
+# dependencies
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+*.log
+report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+
+# dotenv environment variable files
+.env
+.env.*
+!.env.example
+
+# caches
+.eslintcache
+.cache
+.vite
+*.tsbuildinfo
+
+# IDE configurations
+.idea
+.vscode
+
+# Finder (MacOS) folder config
+.DS_Store
+
+# Build files
+compose.build.yml
+build
+
+# Data and cache folders
+/data
+/cache
+
+# WebUI local data and test output
+.tmp
+test-results
+playwright-report
+blob-report
+.playwright-mcp
+.impeccable/
