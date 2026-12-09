@@ -1,7 +1,5 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
 ## Platform
 
 web
@@ -16,15 +14,15 @@ The primary user is a single self-hoster running OrbisCast for themselves and a 
 
 ## Product Purpose
 
-OrbisCast streams IPTV channels and on-demand Plex or Jellyfin media into Discord voice channels. The WebUI replaces hand-edited env files and JSON databases with one browser surface for setup, curation, playback, and diagnosis. Success means the operator never edits a file to run the bot, can curate a large playlist in minutes, and can add a Plex or Jellyfin source and start a movie or episode in a few clicks.
+OrbisCast streams IPTV channels and on-demand Plex, Jellyfin, and Emby media into Discord voice channels. The WebUI replaces hand-edited env files and JSON databases with one browser surface for setup, curation, playback, and diagnosis. Success means the operator never edits a file to run the bot, can curate a large playlist in minutes, and can add a Plex, Jellyfin, or Emby source and start a movie or episode in a few clicks.
 
 ## Positioning
 
-One self-hosted control surface pairs a Discord self-bot streaming engine with IPTV curation and a multi-source on-demand queue. Each Plex or Jellyfin source owns a virtual Discord channel and a WebUI queue target: it shows a branded placeholder until someone starts playback.
+One self-hosted control surface pairs a Discord self-bot streaming engine with IPTV curation and a multi-source on-demand queue. Each Plex, Jellyfin, or Emby source owns a virtual Discord channel and a WebUI queue target: it shows a branded placeholder until someone starts playback.
 
 ## Operating Context
 
-The app runs in Docker on a home server or LAN host. One bot token and one user token are configured. The bot serves commands in every guild it joins. The self-bot can only be in one voice channel, so playback is global. IPTV providers are large M3U playlists with optional XMLTV guides. Plex and Jellyfin run on the LAN or through a public URL. The operator tests locally before exposing anything publicly.
+The app runs in Docker on a home server or LAN host. One bot token and one user token are configured. The bot serves commands in every guild it joins. The self-bot can only be in one voice channel, so playback is global. IPTV providers are large M3U playlists with optional XMLTV guides. Plex, Jellyfin, and Emby run on the LAN or through a public URL. The operator tests locally before exposing anything publicly.
 
 ## Capabilities and Constraints
 

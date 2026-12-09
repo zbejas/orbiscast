@@ -34,7 +34,8 @@ OrbisCast brings live IPTV and on-demand media from Plex, Jellyfin, and Emby int
 - Invite the bot to Discord servers and complete the streamer account join flow.
 - Route playback to a selected guild voice channel, with configurable voice destinations for IPTV programme categories.
 - Register slash commands in each guild and manage command access with a per-guild role allowlist.
-- Publish configurable stream-start announcements to a selected text channel.
+- Automatically route IPTV playback to configured Discord voice channels using detected sports and programme categories, with fallback destinations.
+- Publish stream-start announcements with current programme details and, for recognized sports matchups, available spread, total, moneyline, and odds-source information.
 - Recover stalled media playback without unnecessarily rebuilding the Discord voice connection.
 - Show active playback state and viewer information in the Dashboard.
 
@@ -167,11 +168,16 @@ Only one real OrbisCast stream can run at a time. Stop the current stream before
 
 ## Configuration and data
 
-Most application configuration is managed in the WebUI. The optional environment variable is:
+Most application configuration is managed in the WebUI. The following environment variables provide optional runtime and advanced streaming overrides:
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `PORT` | HTTP port used by the WebUI and API. | `3000` |
+| `ORBISCAST_VIDEO_ENCODER` | Encoder preference: `auto`, `software`, `nvenc`, or `vaapi`. Hardware choices are tested before use. | `auto` |
+| `ORBISCAST_VAAPI_DEVICE` | VAAPI render device when using VAAPI encoding. | `/dev/dri/renderD128` |
+| `ORBISCAST_ALLOW_LIBX264_FALLBACK` | Set to `1` to permit the unverified libx264 fallback if libopenh264 is unavailable. | unset |
+| `ORBISCAST_AV_SYNC_MS` | Measured one-time audio start adjustment in milliseconds, clamped to -5000 through 5000. | `0` |
+| `ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO` | Set to `1` to ignore a separate HLS audio rendition when a provider's external audio playlist is known to fail. | unset |
 
 The persistent data directory contains:
 
