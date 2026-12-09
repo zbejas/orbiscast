@@ -35,7 +35,6 @@ describe('legacy env import', () => {
                 'DEFAULT_STREAM_TIMEOUT=15',
                 'BITRATE_VIDEO=6000',
                 'BITRATE_VIDEO_MAX=9000',
-                'MINIMIZE_LATENCY=false',
                 'DISABLE_TRANSCODE=true',
                 'DEBUG=true',
                 'TZ="Europe/Ljubljana"',
@@ -54,7 +53,6 @@ describe('legacy env import', () => {
             userToken: 'user-token-5678',
         });
         expect(settings.getPublic().stream.bitrateVideo).toBe(6000);
-        expect(settings.getPublic().stream.minimizeLatency).toBe(false);
         expect(settings.getPublic().stream.disableTranscode).toBe(true);
         expect(settings.getPublic().timezone).toBe('Europe/Ljubljana');
         expect(settings.getPublic().logLevel).toBe('debug');

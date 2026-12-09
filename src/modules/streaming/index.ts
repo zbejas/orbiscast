@@ -11,8 +11,8 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { appendFfmpegLine, buildScaleFilter, KEYFRAME_OPTIONS, LOW_LATENCY_INPUT_OPTIONS } from './ffmpeg';
-import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, buildScaleFilter, KEYFRAME_OPTIONS, profileEncoderPreset, profileInputOptions, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
 
@@ -20,13 +20,12 @@ const logger = getLogger();
 const libraryFixesReady = applyLibraryFixes();
 
 export interface StreamSettings {
-    minimizeLatency: boolean;
     disableTranscode: boolean;
     bitrateVideo: number;
     bitrateVideoMax: number;
     defaultStreamTimeout: number;
-    ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom';
-    ffmpegCustomArgs: string;
+    ffmpegProfile: FfmpegProfile;
+    ffmpegMediaProfile: FfmpegProfile;
 }
 
 export interface StreamResult {
@@ -46,15 +45,13 @@ let streamPaused = false;
 let streamSpectatorMonitor: ReturnType<typeof setInterval> | null = null;
 let streamAloneTime = 0;
 let settings: StreamSettings = {
-    minimizeLatency: true,
     disableTranscode: false,
     bitrateVideo: 5000,
     bitrateVideoMax: 7500,
     defaultStreamTimeout: 10,
     ffmpegProfile: 'default',
-    ffmpegCustomArgs: '',
+    ffmpegMediaProfile: 'default',
 };
-setVideoPacerFloor(settings.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 
 const JOIN_VOICE_TIMEOUT_MS = 20_000;
 const ACCEPT_INVITE_TIMEOUT_MS = 20_000;
@@ -106,22 +103,8 @@ function attachJoinListener(): void {
  *
  * @param next - Stream settings from SQLite
  */
-function parseCustomFfmpegArgs(value: string): string[] {
-    const args = value.trim().split(/\\s+/).filter(Boolean);
-    const allowed = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
-    const valuePattern = /^(?:[a-zA-Z0-9_.:+-]{1,64})$/;
-    if (args.length > 20 || args.length % 2 !== 0) throw new Error('Custom FFmpeg arguments must be flag/value pairs (maximum 10 pairs).');
-    for (let i = 0; i < args.length; i += 2) {
-        if (!allowed.has(args[i]!) || !valuePattern.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) {
-            throw new Error('Custom FFmpeg arguments contain an unsupported option or value.');
-        }
-    }
-    return args;
-}
-
 export function setStreamSettings(next: StreamSettings): void {
     settings = { ...next };
-    setVideoPacerFloor(next.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 }
 
 /**
@@ -592,18 +575,11 @@ export async function startStreaming(
 
         logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
 
-        const encoder = Encoders.software({
-            x264: { preset: 'veryfast' },
-            x265: { preset: 'veryfast' },
-        });
         const profile = settings.ffmpegProfile;
-        const profileInputOptions = profile === 'smooth'
-            ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-rw_timeout', '15000000']
-            : profile === 'low-latency' ? LOW_LATENCY_INPUT_OPTIONS : [];
-        const customArgs = profile === 'custom' ? parseCustomFfmpegArgs(settings.ffmpegCustomArgs) : [];
+        const preset = profileEncoderPreset(profile);
+        const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
         const inputOptions = [
-            ...(profile === 'default' && settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
-            ...profileInputOptions,
+            ...profileInputOptions(profile, 'iptv', channelEntry.url),
             ...(options.inputOptions ?? []),
         ];
 
@@ -619,7 +595,7 @@ export async function startStreaming(
                 encoder,
                 customInputOptions: inputOptions,
                 customHeaders: options.headers ?? {},
-                customFfmpegFlags: [...KEYFRAME_OPTIONS, ...(profile === 'quality' ? ['-preset', 'slow', '-crf', '20'] : []), ...customArgs],
+                customFfmpegFlags: [...(!settings.disableTranscode ? KEYFRAME_OPTIONS : []), ...(!settings.disableTranscode ? AUDIO_SYNC_OPTIONS : []), ...profileOutputOptions(profile)],
             },
             signal
         );
@@ -701,10 +677,9 @@ export async function startMediaStreaming(
     logger.info('Stopping any possible existing stream');
     await stopStreaming();
 
-    const encoder = Encoders.software({
-        x264: { preset: 'veryfast' },
-        x265: { preset: 'veryfast' },
-    });
+    const mediaProfile = settings.ffmpegMediaProfile;
+    const preset = profileEncoderPreset(mediaProfile);
+    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -722,7 +697,8 @@ export async function startMediaStreaming(
             // B-frames, and reading with `-re` leaves the demuxer without the
             // read-ahead that absorbs provider jitter. Both show up as a
             // frozen picture while audio keeps playing.
-            inputOptions: options.inputOptions ?? [],
+            inputOptions: [...profileInputOptions(mediaProfile, 'media', channelEntry.url), ...(options.inputOptions ?? [])],
+            ffmpegProfile: mediaProfile,
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight

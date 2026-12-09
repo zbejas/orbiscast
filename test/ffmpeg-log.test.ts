@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
     appendFfmpegLine,
+    AUDIO_SYNC_OPTIONS,
     buildScaleFilter,
     isUsefulFfmpegLine,
     KEYFRAME_INTERVAL_SECONDS,
     KEYFRAME_OPTIONS,
     LOW_LATENCY_INPUT_OPTIONS,
+    profileEncoderPreset,
+    profileInputOptions,
+    profileOutputOptions,
 } from '../src/modules/streaming/ffmpeg';
 
 describe('isUsefulFfmpegLine', () => {
@@ -39,8 +43,14 @@ describe('appendFfmpegLine', () => {
     });
 });
 
+describe('AUDIO_SYNC_OPTIONS', () => {
+    it('uses FFmpeg async resampling to keep transcoded audio aligned to timestamps', () => {
+        expect(AUDIO_SYNC_OPTIONS).toEqual(['-af', 'aresample=async=1000:first_pts=0']);
+    });
+});
+
 describe('LOW_LATENCY_INPUT_OPTIONS', () => {
-    it('uses the valid low_delay flag', () => {
+    it('reserves aggressive low-buffer options for the explicit low-latency preset', () => {
         expect(LOW_LATENCY_INPUT_OPTIONS).toContain('low_delay');
         expect(LOW_LATENCY_INPUT_OPTIONS).not.toContain('lowdelay');
     });
@@ -65,11 +75,58 @@ describe('buildScaleFilter', () => {
 });
 
 describe('KEYFRAME_OPTIONS', () => {
-    it('replaces the library one-second keyframe interval with two seconds', () => {
-        expect(KEYFRAME_INTERVAL_SECONDS).toBe(2);
+    it('keeps the Discord library one-second keyframe recovery cadence', () => {
+        expect(KEYFRAME_INTERVAL_SECONDS).toBe(1);
         expect(KEYFRAME_OPTIONS).toEqual([
             '-force_key_frames',
-            'expr:gte(t,n_forced*2)',
+            'expr:gte(t,n_forced*1)',
         ]);
+    });
+});
+
+describe('IPTV Resilience FFmpeg profile', () => {
+    it('adds resilient input probing, timestamp generation, corruption handling, and reconnect timeouts', () => {
+        const options = profileInputOptions('iptv-resilience', 'iptv', 'https://provider.example/live.m3u8');
+        expect(options).toContain('+genpts+discardcorrupt');
+        expect(options).toContain('5000000');
+        expect(options).toContain('30000000');
+        expect(options).toContain('-reconnect');
+        expect(options).toContain('-reconnect_on_network_error');
+        expect(options).toContain('-reconnect_max_retries');
+        expect(options).toContain('60');
+    });
+
+    it('uses a bounded muxing queue without changing Discord output format', () => {
+        expect(profileOutputOptions('iptv-resilience')).toEqual([
+            '-max_muxing_queue_size', '2048',
+        ]);
+    });
+
+});
+
+
+describe('Discord encoder presets', () => {
+    it('uses fast encoding for resilience, the fastest preset for low latency, and medium for quality', () => {
+        expect(profileEncoderPreset('default')).toBe('veryfast');
+        expect(profileEncoderPreset('smooth')).toBe('superfast');
+        expect(profileEncoderPreset('iptv-resilience')).toBe('veryfast');
+        expect(profileEncoderPreset('low-latency')).toBe('ultrafast');
+        expect(profileEncoderPreset('quality')).toBe('medium');
+    });
+
+    it('does not apply IPTV reconnect behavior to on-demand or non-HTTP sources', () => {
+        expect(profileInputOptions('iptv-resilience', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+        expect(profileInputOptions('smooth', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+        expect(profileInputOptions('iptv-resilience', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
+    });
+
+    it('uses reconnect options only for HTTP IPTV sources', () => {
+        expect(profileInputOptions('smooth', 'iptv', 'https://provider.example/live')).toContain('-reconnect');
+        expect(profileInputOptions('smooth', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
+    });
+
+    it('does not force IPTV decoder latency flags onto on-demand media', () => {
+        expect(profileInputOptions('low-latency', 'iptv', 'https://provider.example/live')).toContain('nobuffer');
+        expect(profileInputOptions('low-latency', 'media', 'https://media.example/movie.mp4')).toEqual([]);
     });
 });

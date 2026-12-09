@@ -17,27 +17,23 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const systemTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-const ffmpegCustomArgsSchema = z.string().max(1000).refine(value => {
-    const args = value.trim().split(/\\s+/).filter(Boolean);
-    const allowed = new Set(['-fflags', '-flags', '-flush_packets', '-max_delay', '-max_interleave_delta', '-max_muxing_queue_size', '-threads', '-preset', '-crf', '-tune', '-profile:v']);
-    const safeValue = /^[a-zA-Z0-9_.:+-]{1,64}$/;
-    if (args.length > 20 || args.length % 2 !== 0) return false;
-    for (let i = 0; i < args.length; i += 2) {
-        if (!allowed.has(args[i]!) || !safeValue.test(args[i + 1]!) || args[i + 1]!.startsWith('-')) return false;
-    }
-    return true;
-}, 'Custom FFmpeg arguments must use approved flag/value pairs (maximum 10 pairs).');
+const ffmpegProfileSchema = z.preprocess(
+    value => value === 'segmentarr' ? 'iptv-resilience' : value === 'custom' ? 'default' : value,
+    z.enum(['default', 'smooth', 'low-latency', 'quality', 'iptv-resilience'])
+);
 
 const streamSchema = z.object({
     bitrateVideo: z.number().int().min(500).max(50_000).default(5000),
     bitrateVideoMax: z.number().int().min(500).max(50_000).default(7500),
-    minimizeLatency: z.boolean().default(true),
     disableTranscode: z.boolean().default(false),
     defaultStreamTimeout: z.number().int().min(1).max(720).default(10),
     announcePlaybackStarts: z.boolean().default(true),
     announcementChannelId: z.string().regex(/^\d{0,25}$/).default('1579566421741011017'),
-    ffmpegProfile: z.enum(['default', 'smooth', 'low-latency', 'quality', 'custom']).default('default'),
-    ffmpegCustomArgs: ffmpegCustomArgsSchema.default(''),
+    ffmpegProfile: ffmpegProfileSchema.default('default'),
+    ffmpegMediaProfile: z.preprocess(
+        value => value === 'segmentarr' || value === 'iptv-resilience' || value === 'custom' ? 'default' : value,
+        z.enum(['default', 'smooth', 'low-latency', 'quality'])
+    ).default('default'),
 });
 
 const plexSchema = z.object({

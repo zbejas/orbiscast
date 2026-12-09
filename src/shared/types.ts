@@ -270,15 +270,14 @@ export interface SettingsDto {
     stream: {
         bitrateVideo: number;
         bitrateVideoMax: number;
-        minimizeLatency: boolean;
         disableTranscode: boolean;
         defaultStreamTimeout: number;
         /** Send @everyone when an IPTV or on-demand stream starts. */
         announcePlaybackStarts: boolean;
         /** Discord text-channel snowflake used for stream-start announcements. */
         announcementChannelId: string;
-        ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'custom';
-        ffmpegCustomArgs: string;
+        ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'iptv-resilience';
+        ffmpegMediaProfile: 'default' | 'smooth' | 'low-latency' | 'quality';
     };
     playback: {
         /** Queue the next episode when the current one ends. */

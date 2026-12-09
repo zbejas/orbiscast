@@ -62,7 +62,6 @@ export function importLegacyEnv(options: {
     if (bitrate !== undefined) stream.bitrateVideo = bitrate;
     const bitrateMax = parseInteger(env.BITRATE_VIDEO_MAX);
     if (bitrateMax !== undefined) stream.bitrateVideoMax = bitrateMax;
-    if (env.MINIMIZE_LATENCY !== undefined) stream.minimizeLatency = env.MINIMIZE_LATENCY.toLowerCase() !== 'false';
     if (env.DISABLE_TRANSCODE !== undefined) stream.disableTranscode = env.DISABLE_TRANSCODE.toLowerCase() === 'true';
     if (Object.keys(stream).length > 0) update.stream = stream;
 

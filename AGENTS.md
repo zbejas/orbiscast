@@ -65,7 +65,7 @@ src/
       media-stream.ts            Packet pacing for the persistent provider stream
       persistent-session.ts      Media stream that survives source swaps
       library-fixes.ts           Runtime patches for the streaming library
-      ffmpeg.ts                  Valid low-latency options and FFmpeg stderr tail
+      ffmpeg.ts                  Discord-specific fixed FFmpeg presets and stderr tail
     playback/engine.ts           Global playback state machine and conflict rules
     media/
       service.ts                 Media sources, browsing, queue, playback, placeholder
@@ -181,9 +181,9 @@ iptv | media -> idle on stop, natural end, or queue end
 
 ## Streaming library
 
-- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer, contains frame-preparation errors, and floors the WebRTC video pacer at 2.5x the configured maximum bitrate. The pacer floor stops keyframe bursts from collapsing during low-motion scenes. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
-- Do not use the library's `minimizeLatency` option. It passes `-flags lowdelay`, which FFmpeg rejects. Live IPTV uses the valid `low_delay` options from `streaming/ffmpeg.ts` as `customInputOptions` instead.
-- Do not use the library's one-second forced keyframe interval. `KEYFRAME_OPTIONS` in `streaming/ffmpeg.ts` overrides it with two seconds. At 1080p a one-second keyframe is large enough to arrive as a visible stall while audio continues.
+- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer and contains frame-preparation errors. Preserve the Discord library's adaptive `BitrateCalculator` and `PacingHandler`; do not add a fixed pacer bitrate floor. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
+- Do not use the library's `minimizeLatency` option; it passes the invalid `-flags lowdelay`. The explicit Low Latency preset owns the valid `low_delay` input options and is restricted to live IPTV.
+- Keep the Discord output keyframe recovery cadence at one second (`KEYFRAME_OPTIONS`). Do not lengthen the GOP without measured join/recovery and packet-delivery evidence.
 - FFmpeg stderr is kept in a bounded tail and logged on failure through `redactSecrets`, so provider credentials stay out of logs.
 
 ## Media sources
@@ -201,7 +201,7 @@ iptv | media -> idle on stop, natural end, or queue end
 - The legacy `plex_libraries`, `plex_queue_items`, and `settings.plex` rows are migrated once when no media source exists.
 - `PlexProvider` and `JellyfinProvider` implement the shared `MediaProvider` contract. Keep provider-specific HTTP, transcode URLs, and stream mapping inside those adapters.
 - The Discord re-encode fits a 1920x1080 box (`discordHeightForQuality`, then `buildScaleFilter`) without upscaling either dimension. A 4K preset is a provider resolution only; the app downscales it because the software encoder cannot sustain 4K. Do not return to `scale=-2:height`, which upscaled 1920x800 content to 2592x1080.
-- On-demand media keeps FFmpeg's input buffering. Do not pass `-re` or the low-latency input options to Plex, Jellyfin, or Emby playback: they starve the demuxer read-ahead and freeze the picture while audio continues. The low-latency options are for live IPTV.
+- On-demand media keeps FFmpeg's input buffering. Do not pass `-re`, IPTV reconnect flags, or low-latency input options to Plex, Jellyfin, or Emby playback: they can starve demuxer read-ahead and freeze the picture while audio continues. Profile input options must be source-aware.
 - `AuthProxy` injects Plex, Jellyfin, or Emby headers on loopback. Never put a provider token in an FFmpeg URL.
 - Jellyfin rejects `StartTimeTicks` on segment requests. The proxy strips it from non-manifest requests.
 - Thumbnails go through `/api/media/thumb/:sourceId/:itemId`. Never send a provider URL with a token to the browser.

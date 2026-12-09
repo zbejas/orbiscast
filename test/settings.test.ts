@@ -34,6 +34,8 @@ describe('settings service', () => {
         expect(publicSettings.stream.bitrateVideo).toBe(5000);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(true);
         expect(publicSettings.stream.announcementChannelId).toBe('1579566421741011017');
+        expect(publicSettings.stream.ffmpegProfile).toBe('default');
+        expect(publicSettings.stream.ffmpegMediaProfile).toBe('default');
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: false,
             autoSkipIntro: false,
@@ -67,7 +69,6 @@ describe('settings service', () => {
         settings.update({
             stream: {
                 bitrateVideo: 9000,
-                minimizeLatency: false,
                 announcePlaybackStarts: false,
                 announcementChannelId: '123456789012345678',
             },
@@ -80,7 +81,6 @@ describe('settings service', () => {
         const publicSettings = reloaded.getPublic();
 
         expect(publicSettings.stream.bitrateVideo).toBe(9000);
-        expect(publicSettings.stream.minimizeLatency).toBe(false);
         expect(publicSettings.stream.announcePlaybackStarts).toBe(false);
         expect(publicSettings.stream.announcementChannelId).toBe('123456789012345678');
         expect(publicSettings.playback).toEqual({
@@ -90,6 +90,47 @@ describe('settings service', () => {
         expect(publicSettings.timezone).toBe('Europe/Ljubljana');
         expect(publicSettings.logLevel).toBe('debug');
         expect(publicSettings.auth.enabled).toBe(true);
+    });
+
+    it('persists separate IPTV and on-demand Discord presets', () => {
+        settings.update({
+            stream: {
+                ffmpegProfile: 'iptv-resilience',
+                ffmpegMediaProfile: 'quality',
+            },
+        });
+
+        expect(settings.getPublic().stream.ffmpegProfile).toBe('iptv-resilience');
+        expect(settings.getPublic().stream.ffmpegMediaProfile).toBe('quality');
+    });
+
+    it('migrates the retired Segmentarr profile name without losing saved settings', () => {
+        connection.sqlite.prepare('update settings set value = ? where key = ?').run(
+            JSON.stringify({ ffmpegProfile: 'segmentarr', ffmpegMediaProfile: 'segmentarr' }),
+            'stream'
+        );
+        const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
+        expect(reloaded.getPublic().stream.ffmpegProfile).toBe('iptv-resilience');
+        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('default');
+    });
+
+    it('migrates retired custom profiles to Default without discarding other stream settings', () => {
+        connection.sqlite.prepare('update settings set value = ? where key = ?').run(
+            JSON.stringify({
+                bitrateVideo: 6200,
+                bitrateVideoMax: 8200,
+                ffmpegProfile: 'custom',
+                ffmpegCustomArgs: '-threads 4 -preset veryfast',
+                ffmpegMediaProfile: 'custom',
+                ffmpegMediaCustomArgs: '-crf 22',
+            }),
+            'stream'
+        );
+        const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
+        expect(reloaded.getPublic().stream.bitrateVideo).toBe(6200);
+        expect(reloaded.getPublic().stream.bitrateVideoMax).toBe(8200);
+        expect(reloaded.getPublic().stream.ffmpegProfile).toBe('default');
+        expect(reloaded.getPublic().stream.ffmpegMediaProfile).toBe('default');
     });
 
     it('updates playback preferences without resetting the other toggle', () => {
