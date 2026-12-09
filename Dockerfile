@@ -54,7 +54,7 @@ RUN set -eux; \
     printf '%s\\n' "$encoders" | grep -q 'h264_vaapi'; \
     printf '%s\\n' "$filters" | grep -q 'azmq'; \
     ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=64x64:r=1 \
-        -frames:v 1 -an -pix_fmt yuv420p -c:v libopenh264 -profile:v baseline -bf 0 -f null -
+        -frames:v 1 -an -pix_fmt yuv420p -c:v libopenh264 -profile:v constrained_baseline -bf 0 -f null -
 
 COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 
