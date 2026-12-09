@@ -40,7 +40,7 @@ describe('HLS master variant selection', () => {
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",URI="audio/index.m3u8"',
             '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,AUDIO="audio"',
             'video/index.m3u8',
-        ].join('\\n');
+        ].join('\n');
         const selected = selectHighestBandwidthHlsVariant('https://iptv.example/master.m3u8', master, true);
         expect(selected?.url).toBe('https://iptv.example/video/index.m3u8');
         expect(selected?.externalAudioIgnored).toBe(true);
