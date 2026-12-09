@@ -110,7 +110,7 @@ Each source stores a default for new items. The quality can be changed per queue
 
 ## Subtitle playback
 
-Subtitle playback is intentionally disabled. The WebUI does not expose subtitle selection or switching, and active playback does not enable subtitle rendering. Provider subtitle helpers remain outside the supported playback path. Do not re-enable this functionality as part of unrelated media work.
+Subtitle playback is opt-in and disabled by default. The Media-page subtitle selectors remain disabled unless the setting is explicitly enabled. Keep the default disabled; do not enable or change subtitle behavior as part of unrelated media work.
 
 ## Autoplay and intro skip
 
