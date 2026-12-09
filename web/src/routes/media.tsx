@@ -578,6 +578,7 @@ function QueuePanel({
     const skip = useSkipPlayback();
     const stop = useStopPlayback();
     const settings = useSettings();
+    const subtitlesEnabled = settings.data?.stream.subtitlePlaybackEnabled ?? false;
     const updatePlayback = useUpdatePlaybackPreferences();
     const setSubtitle = useSetSubtitle();
     const currentItem = useCurrentMediaItem(
@@ -596,7 +597,7 @@ function QueuePanel({
     const duration = playback.data?.durationMs ?? currentQueueItem?.durationMs ?? 0;
     const subtitleStreams =
         currentItem.data?.streams.filter((stream) => stream.type === 'subtitle') ?? [];
-    const subtitleValue = currentQueueItem ? String(currentQueueItem.subtitleMode) : 'auto';
+    const subtitleValue = subtitlesEnabled && currentQueueItem ? String(currentQueueItem.subtitleMode) : 'off';
 
     if (!open && variant === 'column') return null;
 
@@ -682,12 +683,14 @@ function QueuePanel({
                         <Field
                             label="Subtitles"
                             htmlFor="current-subtitles"
-                            hint="Temporarily unavailable while subtitle playback is being fixed."
+                            hint={subtitlesEnabled
+                                ? "Subtitles are burned into the video stream. Changing tracks restarts the media source at the current position."
+                                : "Subtitle playback is disabled in Settings. Enable it there to choose a subtitle track."}
                         >
                             <Select
                                 id="current-subtitles"
                                 value={subtitleValue}
-                                disabled
+                                disabled={!subtitlesEnabled || setSubtitle.isPending}
                                 onChange={(event) =>
                                     setSubtitle.mutate(toSubtitleMode(event.target.value), {
                                         onSuccess: () =>
@@ -1404,6 +1407,7 @@ export default function MediaPage() {
     const enqueueSeason = useEnqueueSeason();
     const stop = useStopPlayback();
     const settings = useSettings();
+    const subtitlesEnabled = settings.data?.stream.subtitlePlaybackEnabled ?? false;
     const updateRecentChannels = useUpdateRecentVoiceChannels();
     const startMedia = useStartMediaPlayback();
     const playQueue = usePlayQueueItem();
@@ -2203,12 +2207,14 @@ export default function MediaPage() {
                                                             <Field
                                                                 label="Subtitles"
                                                                 htmlFor="item-subtitles"
-                                                                hint="Temporarily unavailable while subtitle playback is being fixed."
+                                                                hint={subtitlesEnabled
+                                                                    ? "Subtitles are burned into the video stream. Changing tracks restarts the media source at the current position."
+                                                                    : "Subtitle playback is disabled in Settings. Enable it there to choose a subtitle track."}
                                                             >
                                                                 <Select
                                                                     id="item-subtitles"
                                                                     value={subtitle}
-                                                                    disabled
+                                                                    disabled={!subtitlesEnabled}
                                                                     onChange={(event) => setSubtitle(event.target.value)}
                                                                 >
                                                                     <option value="auto">Auto (match the file)</option>

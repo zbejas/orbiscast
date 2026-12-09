@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
 import { extractXMLTVData } from '../src/modules/iptv/parsers/xmltv-parser';
 
 const SAMPLE_XMLTV = `<?xml version="1.0" encoding="UTF-8"?>
@@ -70,11 +71,44 @@ describe('extractXMLTVData', () => {
         expect(movie?.title).toBe('The Movie');
     });
 
+    it('cleans programme titles even when the channel element appears later in the file', async () => {
+        const outOfOrderPath = join(workDir, 'out-of-order.xml');
+        await writeFile(outOfOrderPath, `<tv><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="late"><title>Late Channel: A Show</title></programme><channel id="late"><display-name>Late Channel</display-name></channel></tv>`, 'utf8');
+        const parsed = await extractXMLTVData(outOfOrderPath);
+        expect(parsed.programmes[0]?.title).toBe('A Show');
+    });
+
+    it('parses channel and programme elements incrementally with CDATA and entity decoding', async () => {
+        const streamingPath = join(workDir, 'streaming.xml');
+        await writeFile(streamingPath, `<?xml version="1.0"?><tv><channel id="stream"><display-name>Stream &amp; News</display-name></channel><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="stream"><title><![CDATA[Live & Special]]></title><desc>News &amp; weather</desc></programme></tv>`, 'utf8');
+        const parsed = await extractXMLTVData(streamingPath);
+        expect(parsed.channels[0]?.tvg_name).toBe('Stream & News');
+        expect(parsed.programmes[0]?.title).toBe('Live & Special');
+        expect(parsed.programmes[0]?.description).toBe('News & weather');
+    });
+
+    it('streams gzip-compressed XMLTV without expanding the whole file in memory', async () => {
+        const compressedPath = join(workDir, 'guide.xml.gz');
+        await writeFile(compressedPath, gzipSync(Buffer.from(SAMPLE_XMLTV, 'utf8')));
+        const parsed = await extractXMLTVData(compressedPath);
+        expect(parsed.channels).toHaveLength(2);
+        expect(parsed.programmes).toHaveLength(2);
+        expect(parsed.programmes.find(programme => programme.channel === 'cnn')?.title).toBe('The Movie');
+    });
+
     it('returns empty output for invalid XMLTV', async () => {
         const invalidPath = join(workDir, 'invalid.xml');
         await writeFile(invalidPath, '<not-tv></not-tv>', 'utf8');
 
         const parsed = await extractXMLTVData(invalidPath);
+        expect(parsed.channels).toEqual([]);
+        expect(parsed.programmes).toEqual([]);
+    });
+
+    it('cleans up the input stream when malformed XML causes a parser error', async () => {
+        const malformedPath = join(workDir, 'malformed.xml');
+        await writeFile(malformedPath, '<tv><channel id="broken"><display-name>Broken', 'utf8');
+        const parsed = await extractXMLTVData(malformedPath);
         expect(parsed.channels).toEqual([]);
         expect(parsed.programmes).toEqual([]);
     });

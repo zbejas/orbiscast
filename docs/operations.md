@@ -138,3 +138,47 @@ npm run admin -- auth status --data-dir=/srv/orbiscast
 - [Database](database.md) - schema and migrations
 - [Media sources](media.md) - provider transcode sessions and proxy
 - [IPTV](iptv.md) - source refresh and cache
+
+
+## Hardware video encoder selection
+
+OrbisCast checks hardware encoding before choosing it for IPTV and on-demand transcoding. The check requires FFmpeg to list the encoder and successfully encode a one-frame test. If NVENC and VAAPI are unavailable, OrbisCast tests `libopenh264` and uses its baseline-profile encoder when the one-frame test passes; otherwise it retains the `libx264` software fallback. A hardware encoder that fails during stream startup retries with the tested software choice.
+
+- `ORBISCAST_VIDEO_ENCODER=auto` (default): try NVENC, then VAAPI, then software.
+- `ORBISCAST_VIDEO_ENCODER=software`: use tested `libopenh264` for H.264 when available; otherwise use libx264 (and libx265 for H.265).
+- `ORBISCAST_VIDEO_ENCODER=nvenc`: test NVENC, then fall back to software if unavailable.
+- `ORBISCAST_VIDEO_ENCODER=vaapi`: test VAAPI, then fall back to software if unavailable.
+- `ORBISCAST_VAAPI_DEVICE=/dev/dri/renderD128`: optional VAAPI device override.
+
+Hardware acceleration requires the matching host driver and device access inside the container. A listed FFmpeg encoder alone is not treated as proof that the GPU is usable.
+
+
+## Audio/video sync calibration
+
+Audio and video are paced independently against their media timestamps. OrbisCast logs the observed A/V PTS offset every 30 seconds. If a real playback test confirms a consistent offset, `ORBISCAST_AV_SYNC_MS` can apply a small one-time audio start adjustment:
+
+- Positive values discard initial audio frames to advance audio when it is behind.
+- Negative values delay audio start when audio is ahead.
+- The default is `0` (no adjustment); values are clamped to +/-5000 ms.
+
+Do not set an offset based on guesswork. Measure playback first, change the value, and re-test both IPTV and on-demand streams.
+
+
+## FFmpeg source resilience
+
+All profiles now tolerate corrupt input packets and avoid aborting on isolated decode errors. HTTP IPTV and on-demand media sources receive reconnect handling; local media files do not receive network reconnect flags. The `low-latency` profile retains its low-buffering settings while also discarding corrupt packets. The `iptv-resilience` profile keeps its longer retry window and larger probe settings.
+
+
+## Streaming diagnostics
+
+Every 30 seconds, OrbisCast reports submitted frame rate, sender-call duration, paced and late frames, cumulative/max lateness, and audio/video presentation-timestamp offset. It also reports average and maximum FFmpeg demux packet-arrival gaps for video and audio. Packet-arrival gaps help distinguish upstream FFmpeg decode/encode stalls from Discord sender pacing delays; they are not an RTP packet-delivery counter.
+
+
+On startup, the audio sender waits for the first video frame before submitting its first audio packet, with a 1.5-second safety timeout if video does not arrive. This mirrors the first-frame synchronization used by Slopsoil while preventing an indefinite audio stall.
+
+
+## IPTV HLS master playlists
+
+For HTTP `.m3u8` master playlists, OrbisCast checks the manifest and selects the highest-bandwidth video variant when it can do so without dropping a separate external audio rendition. If the manifest uses an external audio playlist, is not a master playlist, is too large, or cannot be fetched with the supplied provider headers, OrbisCast leaves the original URL unchanged for FFmpeg. Relative variant URLs inherit the master query token only when they remain on the same origin.
+
+If a provider's external HLS audio playlist is known to fail while its selected video variant contains embedded audio, `ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO=1` opts into selecting the video variant anyway. This is off by default because it can remove audio when the provider truly uses a separate audio track.

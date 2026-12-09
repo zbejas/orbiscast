@@ -20,15 +20,43 @@ COPY assets ./assets
 RUN npm run build && npm prune --omit=dev
 
 # Runtime stage
-# A recent glibc is required: node-av ships a glibc-only native binding and
-# node-datachannel needs GLIBC_2.38+. Debian trixie provides glibc 2.41.
-FROM node:22-trixie-slim
+# Fedora/RPM Fusion provides a single FFmpeg build with OpenH264, ZeroMQ's
+# azmq filter, NVENC and VAAPI. OpenH264 is the safe software H.264 fallback
+# for Discord; libx264 remains present only for legacy placeholder compatibility.
+FROM registry.fedoraproject.org/fedora-minimal:44
 
-# FFmpeg with libzmq (for the azmq audio filter used by discord-video-stream)
-# and libx264 (for the generated media placeholder clip).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+ARG TARGETARCH
+
+RUN microdnf install -y \
+        ca-certificates \
+        https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-44.noarch.rpm \
+        https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-44.noarch.rpm \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        microdnf install -y --allowerasing \
+            ffmpeg libva-utils mesa-va-drivers-freeworld intel-media-driver libva-intel-driver \
+            libstdc++ libatomic openssl-libs tzdata; \
+    else \
+        microdnf install -y --allowerasing \
+            ffmpeg libva-utils mesa-va-drivers-freeworld \
+            libstdc++ libatomic openssl-libs tzdata; \
+    fi \
+    && microdnf clean all \
+    && rm -rf /var/cache/dnf /var/cache/libdnf5
+
+# Fail the image build if the runtime FFmpeg loses any encoder/filter the
+# streaming pipeline depends on. The software test also verifies the actual
+# OpenH264 shared library can encode, not just that its name appears in -encoders.
+RUN set -eux; \
+    encoders="$(ffmpeg -hide_banner -encoders 2>&1)"; \
+    filters="$(ffmpeg -hide_banner -filters 2>&1)"; \
+    printf '%s\\n' "$encoders" | grep -q 'libopenh264'; \
+    printf '%s\\n' "$encoders" | grep -q 'h264_nvenc'; \
+    printf '%s\\n' "$encoders" | grep -q 'h264_vaapi'; \
+    printf '%s\\n' "$filters" | grep -q 'azmq'; \
+    ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=black:s=64x64:r=1 \
+        -frames:v 1 -an -pix_fmt yuv420p -c:v libopenh264 -profile:v constrained_baseline -bf 0 -f null -
+
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 
@@ -36,6 +64,11 @@ ENV NODE_ENV=production
 
 COPY package.json ./
 COPY --from=builder /app/node_modules ./node_modules
+
+# Verify the Node binary and native modules built on Debian also load in the
+# Fedora runtime image before publishing it.
+RUN node --version \
+    && node --input-type=module -e "await Promise.all([import('@dank074/discord-video-stream'), import('node-av'), import('zeromq'), import('better-sqlite3'), import('sharp')])"
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/web/dist ./web/dist
 COPY --from=builder /app/drizzle ./drizzle

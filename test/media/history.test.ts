@@ -129,9 +129,9 @@ beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'orbiscast-history-'));
     connection = openDatabase(dir);
     runMigrations(connection.db);
-    settings = new SettingsService(connection.db, loadOrCreateKeys(dir));
-    settings.init();
     const events = new EventEmitter();
+    settings = new SettingsService(connection.db, loadOrCreateKeys(dir), events);
+    settings.init();
     const playback = new PlaybackEngine(connection.db, settings, events);
     media = new MediaService(connection.db, settings, playback, events, dir);
     playback.setMediaProvider(media);
@@ -254,6 +254,7 @@ describe('media playback history', () => {
     });
 
     it('switches subtitles without recreating the queue item', async () => {
+        settings.update({ stream: { subtitlePlaybackEnabled: true } });
         const result = await media.playNow(
             sourceId,
             detail.itemId,
@@ -269,6 +270,39 @@ describe('media playback history', () => {
         expect(streaming.subtitleIndexes.at(-1)).toBe(3);
         expect(media.getQueue()[0]?.subtitleMode).toBe(43);
         expect(media.getCurrentItem()?.itemId).toBe(detail.itemId);
+    });
+
+    it('immediately turns off an active subtitle track when the master switch is disabled', async () => {
+        settings.update({ stream: { subtitlePlaybackEnabled: true } });
+        const result = await media.playNow(
+            sourceId,
+            detail.itemId,
+            '1080p-8',
+            'auto',
+            { guildId: 'guild', voiceChannelId: 'voice' }
+        );
+        expect(result.ok).toBe(true);
+        expect(streaming.subtitleIndexes.at(-1)).toBe(2);
+
+        settings.update({ stream: { subtitlePlaybackEnabled: false } });
+        await vi.waitFor(() => expect(media.getQueue()[0]?.subtitleMode).toBe('off'));
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
+    });
+
+    it('keeps subtitles off and rejects track selection while the master switch is disabled', async () => {
+        const result = await media.playNow(
+            sourceId,
+            detail.itemId,
+            '1080p-8',
+            'auto',
+            { guildId: 'guild', voiceChannelId: 'voice' }
+        );
+        expect(result.ok).toBe(true);
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
+
+        const switched = await media.setSubtitleMode('43');
+        expect(switched.ok).toBe(false);
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
     });
 
     it('skips the intro when resume lands inside it and auto skip is enabled', async () => {
