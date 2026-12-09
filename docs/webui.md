@@ -2,7 +2,7 @@
 
 ## Overview
 
-The WebUI is a React single-page app served by the same Express process that runs the bot. It replaces environment files and JSON databases with a SQLite-backed settings model, a channel curation table, an EPG timeline, Plex and Jellyfin browsing, saved playback progress, a shared playback queue, Discord permissions, and live logs. Authentication is optional and off by default.
+The WebUI is a React single-page app served by the same Express process that runs the bot. It replaces environment files and JSON databases with a SQLite-backed settings model, a channel curation table, an EPG timeline, Plex, Jellyfin, and Emby browsing, saved playback progress, a shared playback queue, Discord permissions, and live logs. Authentication is optional and off by default.
 
 ## Key files
 
@@ -91,7 +91,7 @@ The status payload never contains tokens. `streamerGuildIds` lists the guilds th
 |---|---|
 | `GET /api/media/sources` | List configured sources with connection state |
 | `POST /api/media/sources/order` | Save the WebUI source tab order |
-| `POST /api/media/sources` | Add a Plex or Jellyfin source and validate it |
+| `POST /api/media/sources` | Add a Plex, Jellyfin, or Emby source and validate it |
 | `PATCH /api/media/sources/:id` | Update connection, timers, or channel settings |
 | `DELETE /api/media/sources/:id` | Remove a source, its libraries, and queue entries |
 | `POST /api/media/sources/:id/validate` | Re-test the saved connection |
@@ -103,7 +103,7 @@ The status payload never contains tokens. `streamerGuildIds` lists the guilds th
 | `GET /api/media/thumb/:sourceId/:itemId` | Server-side thumbnail proxy |
 | `GET /api/media/queue` | Global queue |
 | `GET /api/media/playback/item` | Active item with its streams |
-| `POST /api/media/playback/subtitle` | Switch the active subtitle track |
+| 
 | `GET /api/media/history` | Resumable playback history, newest first |
 | `DELETE /api/media/history/:id` | Remove one resume entry |
 | `POST /api/media/queue` | Add a movie or episode |
