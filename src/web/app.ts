@@ -151,6 +151,32 @@ const mediaPlaySchema = playbackSchema
  * @param services - Runtime services
  * @returns Express application
  */
+const GUIDE_TIME_ZONE = 'America/New_York';
+
+function easternDayStart(day: string): number {
+    const [year, month, date] = day.split('-').map(Number);
+    const target = Date.UTC(year, month - 1, date);
+    let instant = target;
+    const formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone: GUIDE_TIME_ZONE,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        const parts = Object.fromEntries(formatter.formatToParts(new Date(instant))
+            .filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
+        const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+        instant += target - represented;
+    }
+    return instant;
+}
+
+function nextGuideDay(day: string): string {
+    const [year, month, date] = day.split('-').map(Number);
+    const next = new Date(Date.UTC(year, month - 1, date + 1));
+    return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
+}
+
 export function createApp(services: AppServices) {
     const app = express();
     const webDist = join(process.cwd(), 'web', 'dist');
@@ -507,15 +533,13 @@ export function createApp(services: AppServices) {
     });
 
     app.get('/api/guide', (req, res) => {
-        const day = typeof req.query.day === 'string' ? req.query.day : new Date().toISOString().slice(0, 10);
+        const day = typeof req.query.day === 'string' ? req.query.day : new Intl.DateTimeFormat('en-CA', { timeZone: GUIDE_TIME_ZONE }).format(new Date());
         if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
             res.status(400).json({ error: { code: 'invalid_day', message: 'day must be YYYY-MM-DD' } });
             return;
         }
-        const dayStart = new Date(`${day}T00:00:00`).getTime();
-        const nextDay = new Date(dayStart);
-        nextDay.setDate(nextDay.getDate() + 1);
-        const dayEnd = nextDay.getTime();
+        const dayStart = easternDayStart(day);
+        const dayEnd = easternDayStart(nextGuideDay(day));
         const channels = queryChannels(services.db, {
             visibility: 'visible',
             pageSize: 200,
