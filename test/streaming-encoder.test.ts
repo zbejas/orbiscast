@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { selectVideoEncoder, shouldFallbackToSoftware } from '../src/modules/streaming/encoder';
+import { OPENH264_PROFILE, selectVideoEncoder, shouldFallbackToSoftware } from '../src/modules/streaming/encoder';
 
 describe('automatic video encoder selection', () => {
+    it('uses the same constrained-baseline OpenH264 profile for probing and Discord output', () => {
+        expect(OPENH264_PROFILE).toBe('constrained_baseline');
+    });
     it('prefers NVENC only after its probe succeeds', async () => {
         const probe = vi.fn(async (kind: 'nvenc' | 'vaapi', profile: 'default' | 'quality' | 'low-latency' | 'smooth' | 'iptv-resilience') => kind === 'nvenc' && profile === 'default');
         const selection = await selectVideoEncoder('default', 'auto', probe, async () => true);
