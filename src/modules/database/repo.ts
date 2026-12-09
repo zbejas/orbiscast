@@ -286,6 +286,20 @@ export function replaceSourceChannels(
     sourceId: number,
     input: ChannelInput[]
 ): { seen: number; removed: number } {
+    const existingChannels = db.select().from(channels).where(eq(channels.sourceId, sourceId)).all();
+    const existingByKey = new Map(existingChannels.map(channel => [channel.stableKey, channel]));
+    const unchanged = existingChannels.length === input.length && input.every(channel => {
+        const existing = existingByKey.get(channel.stableKey);
+        return Boolean(existing)
+            && existing!.tvgId === (channel.tvgId ?? null)
+            && existing!.name === channel.name
+            && existing!.logo === (channel.logo ?? null)
+            && existing!.groupTitle === (channel.groupTitle ?? null)
+            && existing!.streamUrl === channel.streamUrl
+            && existing!.country === (channel.country ?? null);
+    });
+    if (unchanged) return { seen: input.length, removed: 0 };
+
     const now = Date.now();
     const maxRow = db
         .select({ max: sql<number | null>`max(${channels.lastSeenAt})` })
@@ -733,6 +747,34 @@ export function listVisibleChannels(db: Db, limit = 1000) {
  * @returns Number of inserted rows
  */
 export function replaceSourceProgrammes(db: Db, sourceId: number, input: ProgrammeInput[]): number {
+    const existingProgrammes = db.select().from(programmes).where(eq(programmes.sourceId, sourceId)).all();
+    const byProgrammeKey = new Map<string, typeof existingProgrammes>();
+    for (const existing of existingProgrammes) {
+        const key = `${existing.channelTvgId}\u0000${existing.startTimestamp}\u0000${existing.stopTimestamp}`;
+        const matches = byProgrammeKey.get(key) ?? [];
+        matches.push(existing);
+        byProgrammeKey.set(key, matches);
+    }
+    const unchanged = existingProgrammes.length === input.length && input.every(programme => {
+        const key = `${programme.channelTvgId}\u0000${programme.startTimestamp}\u0000${programme.stopTimestamp}`;
+        const existing = byProgrammeKey.get(key)?.shift();
+        return Boolean(existing)
+            && existing!.start === programme.start
+            && existing!.stop === programme.stop
+            && existing!.title === programme.title
+            && existing!.description === (programme.description ?? '')
+            && existing!.category === (programme.category ?? '')
+            && existing!.subtitle === (programme.subtitle ?? null)
+            && existing!.episodeNum === (programme.episodeNum ?? null)
+            && existing!.season === (programme.season ?? null)
+            && existing!.episode === (programme.episode ?? null)
+            && existing!.icon === (programme.icon ?? null)
+            && existing!.image === (programme.image ?? null)
+            && existing!.date === (programme.date ?? null)
+            && existing!.previouslyShown === (programme.previouslyShown ?? null);
+    });
+    if (unchanged) return input.length;
+
     const now = Date.now();
     const chunkSize = 500;
 
