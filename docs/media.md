@@ -110,26 +110,7 @@ Each source stores a default for new items. The quality can be changed per queue
 
 ## Subtitle playback
 
-Subtitle playback is intentionally disabled in OrbisCast. The media interface does not expose subtitle selection or switching, and playback requests do not enable subtitle rendering. Keep this capability disabled unless the project requirements explicitly change.
-
-<!-- Legacy provider subtitle implementation notes are retained below for maintainers; they do not describe an enabled user-facing feature. -->
-
-Plex expects the **global stream id** (`Stream.id`) in `subtitleStreamID`, not the per-part stream index. The WebUI and queue store a stream id; `MediaService` resolves it to a burnable stream, and `PlexProvider` maps that stream index back to its global id before building the transcode URL.
-
-Plex also persists the choice on the media part. `PlexProvider.preparePlayback` calls `PUT /library/parts/{partId}?subtitleStreamID={id}` before starting the transcode, because the transcode URL alone does not override a part whose saved selection points at a different track. Subtitles off persists `0` and requests `subtitles=none` with `subtitleStreamID=0`.
-
-- A stream is burnable when it is a subtitle and has an integer `index` of zero or more.
-- Auto prefers the default burnable track, then a forced burnable track, then the first burnable track.
-- Off omits the subtitle parameters.
-- An explicit WebUI choice is the stream id. The service resolves it to the stream index for the provider contract; Plex maps the index to the global id, Jellyfin uses the index directly.
-
-Jellyfin uses `SubtitleStreamIndex` plus `SubtitleMethod=Encode`. Image subtitles work when the server can burn them. The same normalized stream list drives both providers.
-
-The provider-level subtitle selection implementation is not exposed as an active playback feature. Subtitle playback remains disabled.
-
-The related provider selection helpers are not part of the active playback flow while subtitle playback is disabled.
-
-The subtitle selection API is not available as a supported user workflow.
+Subtitle playback is intentionally disabled. The WebUI does not expose subtitle selection or switching, and active playback does not enable subtitle rendering. Provider subtitle helpers remain outside the supported playback path. Do not re-enable this functionality as part of unrelated media work.
 
 ## Autoplay and intro skip
 
