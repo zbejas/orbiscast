@@ -4,6 +4,36 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const DEFAULT_LOCALE = 'en-US';
+export const GUIDE_TIME_ZONE = 'America/New_York';
+
+function zonedParts(value: number, timeZone = GUIDE_TIME_ZONE) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value));
+    return Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)])) as Record<string, number>;
+}
+
+export function dateKeyInTimeZone(value: number | Date = Date.now(), timeZone = GUIDE_TIME_ZONE): string {
+    const parts = zonedParts(dateOf(value).getTime(), timeZone);
+    return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+export function dateKeyToTimeZoneStart(key: string, timeZone = GUIDE_TIME_ZONE): number {
+    const [year, month, day] = key.split('-').map(Number);
+    if (!year || !month || !day) return dateKeyToTimeZoneStart(dateKeyInTimeZone(Date.now(), timeZone), timeZone);
+    const target = Date.UTC(year, month - 1, day);
+    let instant = target;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        const parts = zonedParts(instant, timeZone);
+        const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+        instant += target - represented;
+    }
+    return instant;
+}
+
+export function shiftTimeZoneDateKey(key: string, days: number): string {
+    const [year, month, day] = key.split('-').map(Number);
+    const shifted = new Date(Date.UTC(year, month - 1, day + days));
+    return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+}
 
 function dateOf(value: number | Date): Date {
     return value instanceof Date ? value : new Date(value);
@@ -155,29 +185,19 @@ export function formatBitrate(kbps: number | null | undefined): string {
 }
 
 export function toDateKey(value: number | Date = Date.now()): string {
-    const date = dateOf(value);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return dateKeyInTimeZone(value, GUIDE_TIME_ZONE);
 }
 
 export function startOfDay(value: number | Date = Date.now()): number {
-    const date = dateOf(value);
-    date.setHours(0, 0, 0, 0);
-    return date.getTime();
+    return dateKeyToTimeZoneStart(dateKeyInTimeZone(value, GUIDE_TIME_ZONE), GUIDE_TIME_ZONE);
 }
 
 export function parseDateKey(key: string): number {
-    const [year, month, day] = key.split('-').map(Number);
-    if (!year || !month || !day) return startOfDay();
-    return new Date(year, month - 1, day).getTime();
+    return dateKeyToTimeZoneStart(key, GUIDE_TIME_ZONE);
 }
 
 export function shiftDateKey(key: string, days: number): string {
-    const date = new Date(parseDateKey(key));
-    date.setDate(date.getDate() + days);
-    return toDateKey(date);
+    return shiftTimeZoneDateKey(key, days);
 }
 
 export function clamp(value: number, min: number, max: number): number {
