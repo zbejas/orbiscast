@@ -19,6 +19,14 @@ describe('automatic video encoder selection', () => {
         expect(probe).toHaveBeenCalledTimes(2);
     });
 
+    it('falls back to VAAPI when NVENC is unavailable', async () => {
+        const probe = vi.fn(async (kind: 'nvenc' | 'vaapi') => kind === 'vaapi');
+        const selection = await selectVideoEncoder('smooth', 'auto', probe);
+        expect(selection.kind).toBe('vaapi');
+        expect(probe).toHaveBeenNthCalledWith(1, 'nvenc', 'smooth');
+        expect(probe).toHaveBeenNthCalledWith(2, 'vaapi', 'smooth');
+    });
+
     it('honors an explicit software choice without probing hardware', async () => {
         const probe = vi.fn(async () => true);
         const selection = await selectVideoEncoder('quality', 'software', probe);

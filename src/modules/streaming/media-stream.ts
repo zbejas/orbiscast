@@ -201,10 +201,12 @@ export abstract class BaseMediaStream extends Writable {
 
             // Never sleep to catch up. A late frame is sent immediately; only
             // frames that are ahead of their media-clock deadline are paced.
-            if (delay > 0) {
+            if (delay > 1) {
                 this.pacedFrames++;
                 await sleep(delay);
-            } else {
+            } else if (delay < -1) {
+                // Ignore sub-millisecond scheduler jitter so normal timing
+                // variance is not reported as a genuinely late frame.
                 const lateness = -delay;
                 this.lateFrames++;
                 this.latenessMs += lateness;

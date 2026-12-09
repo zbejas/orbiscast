@@ -73,6 +73,7 @@ export class PersistentStream {
     private recoveryAttempts = 0;
     private queue: Promise<void> = Promise.resolve();
     private metricsInterval: ReturnType<typeof setInterval> | null = null;
+    private metricsWindowStartedAt = 0;
 
     constructor(private readonly streamer: Streamer) {}
 
@@ -422,15 +423,19 @@ export class PersistentStream {
 
     private startMetricsReporting(): void {
         if (this.metricsInterval) return;
+        this.metricsWindowStartedAt = performance.now();
         this.metricsInterval = setInterval(() => {
+            const now = performance.now();
+            const windowSeconds = Math.max(0.001, (now - this.metricsWindowStartedAt) / 1000);
+            this.metricsWindowStartedAt = now;
             for (const stream of [this.videoStream, this.audioStream]) {
                 if (!stream) continue;
                 const metrics = stream.getMetrics(true);
                 if (metrics.framesSubmitted === 0) continue;
                 const averageSendMs = metrics.sendTimeMs / metrics.framesSubmitted;
-                const framesPerSecond = metrics.framesSubmitted / 30;
+                const framesPerSecond = metrics.framesSubmitted / windowSeconds;
                 logger.info(
-                    `Discord ${metrics.track} delivery: ${metrics.framesSubmitted} frames submitted (${framesPerSecond.toFixed(1)} fps), ` +
+                    `Discord ${metrics.track} delivery: ${metrics.framesSubmitted} frames submitted (${framesPerSecond.toFixed(1)} fps over ${windowSeconds.toFixed(1)}s), ` +
                     `send-call avg/max ${averageSendMs.toFixed(2)}/${metrics.maxSendTimeMs.toFixed(2)}ms, ` +
                     `paced ${metrics.pacedFrames}, late ${metrics.lateFrames}, ` +
                     `late total/max ${metrics.latenessMs.toFixed(1)}/${metrics.maxLatenessMs.toFixed(1)}ms`
@@ -454,6 +459,7 @@ export class PersistentStream {
             clearInterval(this.metricsInterval);
             this.metricsInterval = null;
         }
+        this.metricsWindowStartedAt = 0;
         const connection = this.connection;
         this.connection = null;
         this.options = null;
