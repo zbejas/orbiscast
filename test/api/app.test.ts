@@ -246,7 +246,8 @@ describe('API', () => {
         ]);
 
         const guide = await request(app).get(`/api/guide?day=${day}`).expect(200);
-        expect(guide.body.dayStart).toBe(new Date(`${day}T00:00:00`).getTime());
+        expect(guide.body.dayStart).toBe(Date.UTC(2026, 1, 3, 5));
+        expect(guide.body.dayEnd).toBe(Date.UTC(2026, 1, 4, 5));
         expect(guide.body.channels).toHaveLength(1);
         expect(guide.body.channels[0].name).toBe('Alpha');
         expect(guide.body.programmes).toHaveLength(1);
