@@ -288,6 +288,7 @@ export function GuidePanel() {
                                 <button type="button" onClick={() => { setSearch(''); setSelectedGroup('all'); }} className={cn(buttonStyles({ variant: 'secondary', size: 'sm' }), 'mt-4')}>Clear filters</button>
                             </section>
                         ) : (
+                            <>
                         <section className={cn("overflow-hidden rounded-[28px] border border-border/60 bg-surface", viewMode !== "now" && "hidden")}>
                             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                                 <h2 className="text-sm font-semibold text-text">Now and next</h2>
@@ -401,7 +402,7 @@ export function GuidePanel() {
                                         </div>
                                     </div>
 
-                                    {channels.map((channel) => {
+                                    {visibleChannels.map((channel) => {
                                         const programmes = programmesByChannel.get(channel.tvgId ?? '') ?? [];
                                         return (
                                             <div
@@ -494,6 +495,7 @@ export function GuidePanel() {
                                 </div>
                             </div>
                         </section>
+                            </>
                         )}
                     </>
                 )}
