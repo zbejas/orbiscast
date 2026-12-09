@@ -51,6 +51,22 @@ function programmeAfter(
     return programmes.find((programme) => programme.start >= current.stop);
 }
 
+type ProgrammeKind = 'movie' | 'series' | 'sports' | 'news' | 'documentary' | 'kids' | 'music' | 'other';
+
+function programmeKind(programme: ProgrammeDto): ProgrammeKind {
+    const category = (programme.category ?? '').toLocaleLowerCase();
+
+    if (/movie|film|cinema/.test(category)) return 'movie';
+    if (/sport|football|basketball|baseball|hockey|soccer|tennis|racing/.test(category)) return 'sports';
+    if (/news|current affairs/.test(category)) return 'news';
+    if (/documentary|docu/.test(category)) return 'documentary';
+    if (/children|child|kids|cartoon|animation|family/.test(category)) return 'kids';
+    if (/music|concert/.test(category)) return 'music';
+    if (/series|episode|drama|comedy|soap|reality|talk show|show/.test(category)) return 'series';
+
+    return 'other';
+}
+
 function guideTime(value: number): string {
     return new Intl.DateTimeFormat('en-US', {
         hour: 'numeric',
@@ -490,8 +506,6 @@ export function GuidePanel() {
                                                             isToday &&
                                                             programme.start <= now &&
                                                             programme.stop > now;
-                                                        const short =
-                                                            programme.stop - programme.start <= 30 * MINUTE_MS;
                                                         return (
                                                             <button
                                                                 key={programme.id}
@@ -506,7 +520,8 @@ export function GuidePanel() {
                                                                 }
                                                                 className="oc-epg-programme"
                                                                 data-current={active ? 'true' : undefined}
-                                                        data-artwork={programme.image || programme.icon ? 'true' : undefined}
+                                                                data-kind={programmeKind(programme)}
+                                                                data-artwork={programme.image || programme.icon ? 'true' : undefined}
                                                                 style={{
                                                                     left: `${left}%`,
                                                                     width: `calc(${width}% - 2px)`,
