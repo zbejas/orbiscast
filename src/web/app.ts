@@ -172,7 +172,7 @@ function easternDayStart(day: string): number {
 }
 
 function nextGuideDay(day: string): string {
-    const [year, month, date] = day.split('-').map(Number);
+    const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
     const next = new Date(Date.UTC(year, month - 1, date + 1));
     return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
 }
