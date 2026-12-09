@@ -1,7 +1,6 @@
 import { createReadStream, promises as fs } from 'fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { getLogger } from '../../../utils/logger';
 import { parseDate } from '../utils';
 import type { ChannelEntry, ProgrammeEntry } from '../../../interfaces/iptv';
@@ -107,7 +106,13 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     try {
         const stats = await fs.stat(filePath);
         logger.debug(`Streaming XMLTV file: ${stats.size} bytes`);
-        await pipeline(createReadStream(filePath), parser);
+        await new Promise<void>((resolve, reject) => {
+            const input = createReadStream(filePath);
+            input.once('error', reject);
+            parser.once('error', reject);
+            parser.once('end', resolve);
+            input.pipe(parser as unknown as NodeJS.WritableStream);
+        });
     } catch (error) {
         logger.error(`XMLTV streaming parse failed: ${error}`);
         return output;
