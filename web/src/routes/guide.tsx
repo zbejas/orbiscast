@@ -29,6 +29,7 @@ import { cn } from '@/lib/cn';
 import {
     clamp,
     formatDay,
+    GUIDE_TIME_ZONE,
     formatDuration,
     parseDateKey,
     shiftDateKey,
@@ -72,6 +73,7 @@ function guideTime(value: number): string {
         hour: 'numeric',
         minute: '2-digit',
         hour12: true,
+        timeZone: GUIDE_TIME_ZONE,
     }).format(new Date(value));
 }
 
@@ -249,7 +251,7 @@ export function GuidePanel() {
                         </StatusPill>
                         <span className="inline-flex items-center gap-1">
                             <Clock size={13} aria-hidden="true" className="text-text-faint" />
-                            Local time
+                            Eastern time
                         </span>
                     </div>
                 </section>
