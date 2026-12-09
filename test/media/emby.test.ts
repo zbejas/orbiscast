@@ -36,6 +36,7 @@ function detail(): MediaItemDetail {
         durationMs: 7_200_000,
         summary: null,
         mediaSourceId: 'source-1',
+        container: 'mkv',
         partId: null,
         showItemId: null,
         seasonItemId: null,
@@ -150,6 +151,7 @@ describe('Emby client', () => {
                 MediaSources: [
                     {
                         Id: 'source-1',
+                        Container: 'mkv',
                         RunTimeTicks: 72_000_000_000,
                         MediaStreams: [
                             { Index: 1, Type: 'Audio', Codec: 'aac' },
@@ -161,6 +163,7 @@ describe('Emby client', () => {
             'movies'
         );
         expect(full.mediaSourceId).toBe('source-1');
+        expect(full.container).toBe('mkv');
         expect(full.durationMs).toBe(7_200_000);
         expect(full.streams).toHaveLength(2);
     });
@@ -228,7 +231,7 @@ describe('Emby provider', () => {
             offsetSeconds: 321,
             sessionId: randomUUID(),
         });
-        expect(new URL(localDirect.url).pathname).toContain('/Videos/movie-1/stream');
+        expect(new URL(localDirect.url).pathname).toContain('/Videos/movie-1/stream.mkv');
         expect(new URL(localDirect.url).searchParams.get('AudioStreamIndex')).toBe('1');
         expect(new URL(localDirect.url).searchParams.get('AudioCodec')).toBe('copy');
         expect(new URL(localDirect.url).searchParams.get('StartTimeTicks')).toBe('3210000000');
@@ -251,7 +254,7 @@ describe('Emby provider', () => {
         });
         expect(direct.inputOptions).toEqual([]);
         const directUrl = new URL(direct.url);
-        expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
+        expect(directUrl.pathname).toContain('/Videos/movie-1/stream.mkv');
         expect(directUrl.searchParams.has('Static')).toBe(false);
         expect(directUrl.searchParams.get('VideoCodec')).toBe('copy');
         expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');

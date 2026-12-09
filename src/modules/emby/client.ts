@@ -480,6 +480,7 @@ export function normalizeEmbyDetail(raw: EmbyRawItem, libraryKey: string): EmbyI
         ...item,
         durationMs: item.durationMs ?? ticksToMs(mediaSource?.RunTimeTicks),
         mediaSourceId: mediaSource?.Id ?? null,
+        container: mediaSource?.Container ?? null,
         mediaPath: mediaSource?.Path ?? null,
         partId: null,
         showItemId: raw.SeriesId ?? (item.type === 'show' ? item.itemId : null),

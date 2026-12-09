@@ -21,6 +21,14 @@ import type {
     PreparePlaybackInput,
 } from '../types';
 
+/** Emby requires an explicit output container for stream-copy remux URLs. */
+function embyStreamContainer(container: string | null | undefined): string {
+    const normalized = (container ?? '').trim().toLowerCase().replace(/^\\./, '');
+    const aliases: Record<string, string> = { matroska: 'mkv', mpegts: 'ts', mpeg: 'mpeg', mpeg2ts: 'm2ts', quicktime: 'mov' };
+    const candidate = aliases[normalized] ?? normalized;
+    const supported = new Set(['mp4', 'mkv', 'asf', 'ogv', 'ts', 'webm', 'wmv', 'm4v', 'mpeg', 'avi', 'm2ts', 'mov']);
+    return supported.has(candidate) ? candidate : 'mkv';
+}
 export interface EmbyProviderOptions {
     baseUrl: string;
     token: string;
@@ -127,7 +135,7 @@ export class EmbyProvider implements MediaProvider {
         const url = new URL(
             hasBurnedSubtitle
                 ? `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`
-                : `Videos/${encodeURIComponent(input.item.itemId)}/stream`,
+                : `Videos/${encodeURIComponent(input.item.itemId)}/${englishAudio ? 'stream.' + embyStreamContainer(input.item.container) : 'stream'}`,
             proxyBase.endsWith('/') ? proxyBase : `${proxyBase}/`
         );
         const params = url.searchParams;
@@ -136,7 +144,8 @@ export class EmbyProvider implements MediaProvider {
             params.set('AudioStreamIndex', String(englishAudio.index));
             // Static=true serves the untouched source and cannot switch tracks.
             // Ask Emby to remux the selected English audio while stream-copying
-            // both codecs, avoiding a needless encode of the movie.
+            // both codecs, avoiding a needless encode of the movie. The explicit
+            // stream.<container> route gives Emby's remuxer a concrete output muxer.
             params.set('VideoCodec', 'copy');
             params.set('AudioCodec', 'copy');
             params.set('AllowVideoStreamCopy', 'true');
