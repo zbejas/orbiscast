@@ -871,7 +871,7 @@ dialog.oc-drawer::backdrop {
 .oc-epg-artwork {
     position: absolute;
     inset: 0;
-    z-index: -2;
+    z-index: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -881,7 +881,7 @@ dialog.oc-drawer::backdrop {
 .oc-epg-artwork-shade {
     position: absolute;
     inset: 0;
-    z-index: -1;
+    z-index: 0;
     background: linear-gradient(90deg, rgb(10 12 16 / 0.94), rgb(10 12 16 / 0.62));
     pointer-events: none;
 }
@@ -902,6 +902,10 @@ dialog.oc-drawer::backdrop {
     overflow-wrap: anywhere;
     font-weight: 650;
     line-height: 1.25;
+}
+
+.oc-epg-programme[data-artwork="true"] {
+    background: rgb(10 12 16 / 0.18);
 }
 
 .oc-epg-programme:hover {
