@@ -191,7 +191,7 @@ export abstract class BaseMediaStream extends Writable {
      * Do not block video waiting for an audio PTS to advance: a delayed audio
      * packet must not freeze otherwise-ready video frames. If a track falls
      * behind its deadline, it sends the next frame immediately and naturally
-     * catches up, matching the non-blocking pacing strategy used by Slopsoil.
+     * catches up without blocking the other media track.
      */
     private async processFrame(frame: MediaPacket): Promise<void> {
         const generation = this.generation;
