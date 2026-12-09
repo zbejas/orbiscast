@@ -159,10 +159,29 @@ export function listSources(db: Db): SourceDto[] {
         .orderBy(asc(iptvSources.name))
         .all();
 
-    return rows.map(row => ({
-        ...row,
-        refreshing: false,
-    }));
+    // Aggregate channel totals independently by source. This mirrors the
+    // sourceId relationship used by the channel list endpoint and avoids
+    // correlated-count discrepancies in the dashboard source-health card.
+    const channelTotals = db
+        .select({
+            sourceId: channels.sourceId,
+            channelCount: sql<number>`count(*)`,
+            visibleCount: sql<number>`sum(case when ${channels.visible} = 1 then 1 else 0 end)`,
+        })
+        .from(channels)
+        .groupBy(channels.sourceId)
+        .all();
+    const totalsBySource = new Map(channelTotals.map(row => [row.sourceId, row]));
+
+    return rows.map(row => {
+        const totals = totalsBySource.get(row.id);
+        return {
+            ...row,
+            channelCount: totals?.channelCount ?? 0,
+            visibleCount: totals?.visibleCount ?? 0,
+            refreshing: false,
+        };
+    });
 }
 
 /**
