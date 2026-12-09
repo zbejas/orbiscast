@@ -81,6 +81,8 @@ export interface ProgrammeDto {
     start: number;
     stop: number;
     category: string | null;
+    icon?: string | null;
+    image?: string | null;
 }
 
 export interface RoleDto {

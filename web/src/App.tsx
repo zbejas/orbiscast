@@ -26,7 +26,7 @@ export default function App() {
                     <Route path="media" element={<MediaPage />} />
                     <Route path="media/sources" element={<MediaSourcesPage />} />
                     <Route path="plex" element={<Navigate to="/media/sources" replace />} />
-                    <Route path="sources" element={<Navigate to="/iptv" replace />} />
+                    <Route path="sources" element={<Navigate to="/iptv?tab=sources" replace />} />
                     <Route path="discord" element={<DiscordPage />} />
                     <Route path="logs" element={<LogsPage />} />
                     <Route path="settings" element={<SettingsPage />} />

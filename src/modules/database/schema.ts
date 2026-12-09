@@ -108,6 +108,31 @@ export const programmes = sqliteTable(
 );
 
 /**
+ * Temporary staging rows used to build a refreshed guide without holding the
+ * main SQLite connection in a long-running write transaction.
+ */
+export const programmeRefreshStage = sqliteTable('programme_refresh_stage', {
+    sourceId: integer('source_id').notNull(),
+    channelTvgId: text('channel_tvg_id').notNull(),
+    start: text('start').notNull(),
+    stop: text('stop').notNull(),
+    startTimestamp: integer('start_timestamp').notNull(),
+    stopTimestamp: integer('stop_timestamp').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    category: text('category').notNull(),
+    subtitle: text('subtitle'),
+    episodeNum: text('episode_num'),
+    season: integer('season'),
+    episode: integer('episode'),
+    icon: text('icon'),
+    image: text('image'),
+    date: text('date'),
+    previouslyShown: integer('previously_shown', { mode: 'boolean' }),
+    createdAt: integer('created_at').notNull(),
+});
+
+/**
  * Per-guild Discord permissions. An empty allowedRoleIds array means only
  * members with Manage Server may use commands.
  */

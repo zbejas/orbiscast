@@ -802,8 +802,30 @@ dialog.oc-drawer::backdrop {
     max-block-size: min(76dvh, 54rem);
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
+    scrollbar-width: auto;
+    scrollbar-color: var(--color-outline) var(--color-surface-container);
     background: var(--color-surface);
+}
+
+.oc-epg-scroll::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+}
+
+.oc-epg-scroll::-webkit-scrollbar-track {
+    background: var(--color-surface-container);
+    border-radius: 999px;
+}
+
+.oc-epg-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-outline);
+    border: 3px solid var(--color-surface-container);
+    border-radius: 999px;
+}
+
+.oc-epg-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--color-live);
 }
 
 .oc-epg-scroll:focus-visible {
@@ -812,7 +834,8 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-scroller {
-    min-width: 210rem;
+    /* A wider time scale gives even 30-minute programmes enough room for a title. */
+    min-width: 360rem;
 }
 
 .oc-epg-channel {
@@ -848,27 +871,109 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-programme {
+    --oc-epg-accent: var(--color-outline-variant);
     position: absolute;
     inset-block: 5px;
     overflow: hidden;
-    border: 1px solid var(--color-outline-variant);
+    border: 1px solid color-mix(in srgb, var(--oc-epg-accent) 58%, var(--color-outline-variant));
     border-radius: 10px;
-    background: linear-gradient(145deg, var(--color-surface-container-high), var(--color-surface-container));
+    background: color-mix(in srgb, var(--oc-epg-accent) 22%, var(--color-surface-container));
     color: var(--color-text);
     text-align: left;
-    padding: 0.5rem 0.65rem;
+    padding: 0.65rem 0.75rem;
     font-size: 0.8rem;
     line-height: 1.3;
     transition:
         background-color var(--oc-dur-short) var(--oc-ease-standard),
-        border-color var(--oc-dur-short) var(--oc-ease-standard);
+        border-color var(--oc-dur-short) var(--oc-ease-standard),
+        box-shadow var(--oc-dur-short) var(--oc-ease-standard);
     cursor: pointer;
     min-height: 2.25rem;
+    isolation: isolate;
+}
+
+.oc-epg-programme[data-kind="movie"] {
+    --oc-epg-accent: #8b5cf6;
+    background: rgba(139, 92, 246, 0.26);
+    border-color: #8b5cf6;
+}
+.oc-epg-programme[data-kind="series"] {
+    --oc-epg-accent: #3b82f6;
+    background: rgba(59, 130, 246, 0.24);
+    border-color: #3b82f6;
+}
+.oc-epg-programme[data-kind="sports"] {
+    --oc-epg-accent: #16a34a;
+    background: rgba(22, 163, 74, 0.24);
+    border-color: #16a34a;
+}
+.oc-epg-programme[data-kind="news"] {
+    --oc-epg-accent: #dc5252;
+    background: rgba(220, 82, 82, 0.24);
+    border-color: #dc5252;
+}
+.oc-epg-programme[data-kind="documentary"] {
+    --oc-epg-accent: #0d9488;
+    background: rgba(13, 148, 136, 0.24);
+    border-color: #0d9488;
+}
+.oc-epg-programme[data-kind="kids"] {
+    --oc-epg-accent: #d69e2e;
+    background: rgba(214, 158, 46, 0.25);
+    border-color: #d69e2e;
+}
+.oc-epg-programme[data-kind="music"] {
+    --oc-epg-accent: #db2777;
+    background: rgba(219, 39, 119, 0.24);
+    border-color: #db2777;
+}
+
+.oc-epg-artwork {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.48;
+}
+
+.oc-epg-artwork-shade {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--oc-epg-accent) 34%, rgb(10 12 16 / 0.94)),
+        color-mix(in srgb, var(--oc-epg-accent) 20%, rgb(10 12 16 / 0.62))
+    );
+    pointer-events: none;
+}
+
+.oc-epg-programme-content {
+    position: relative;
+    display: block;
+    min-width: 0;
+    z-index: 1;
+}
+
+.oc-epg-programme-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.oc-epg-programme[data-artwork="true"] {
+    background: color-mix(in srgb, var(--oc-epg-accent) 28%, rgb(10 12 16 / 0.18));
 }
 
 .oc-epg-programme:hover {
-    background: var(--color-surface-container-highest);
-    border-color: var(--color-border-strong);
+    background: color-mix(in srgb, var(--oc-epg-accent) 34%, var(--color-surface-container-highest));
+    border-color: color-mix(in srgb, var(--oc-epg-accent) 78%, white);
     box-shadow: 0 3px 12px rgb(0 0 0 / 0.18);
     z-index: 2;
 }
@@ -880,11 +985,8 @@ dialog.oc-drawer::backdrop {
 }
 
 .oc-epg-programme[data-current="true"] {
-    border-color: color-mix(in srgb, var(--color-blurple) 55%, var(--color-outline-variant));
-    background: linear-gradient(145deg,
-        color-mix(in srgb, var(--color-primary-container) 82%, var(--color-surface-container)),
-        color-mix(in srgb, var(--color-primary-container) 58%, var(--color-surface-container))
-    );
+    border-color: color-mix(in srgb, var(--oc-epg-accent) 82%, white);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-epg-accent) 48%, transparent);
 }
 
 /* Posters */
@@ -912,6 +1014,11 @@ dialog.oc-drawer::backdrop {
     height: 100%;
     display: block;
     object-fit: cover;
+}
+
+.oc-poster-image-contain {
+    object-fit: contain;
+    padding: 0.75rem;
 }
 
 .oc-poster-scrim {
