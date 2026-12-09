@@ -276,8 +276,6 @@ export interface SettingsDto {
         announcePlaybackStarts: boolean;
         /** Discord text-channel snowflake used for stream-start announcements. */
         announcementChannelId: string;
-        /** Master switch for on-demand subtitle burn-in and dashboard track controls. */
-        subtitlePlaybackEnabled: boolean;
         ffmpegProfile: 'default' | 'smooth' | 'low-latency' | 'quality' | 'iptv-resilience';
         ffmpegMediaProfile: 'default' | 'smooth' | 'low-latency' | 'quality';
     };

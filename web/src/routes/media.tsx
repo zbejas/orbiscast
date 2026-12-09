@@ -578,6 +578,7 @@ function QueuePanel({
     const skip = useSkipPlayback();
     const stop = useStopPlayback();
     const settings = useSettings();
+    const subtitlesEnabled = settings.data?.stream.subtitlePlaybackEnabled ?? false;
     const updatePlayback = useUpdatePlaybackPreferences();
     const setSubtitle = useSetSubtitle();
     const currentItem = useCurrentMediaItem(
