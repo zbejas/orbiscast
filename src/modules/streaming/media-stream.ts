@@ -50,14 +50,16 @@ export abstract class BaseMediaStream extends Writable {
     private audioStartDelayApplied = false;
     private firstFrameResolve!: () => void;
     private firstFrameSubmitted = false;
-    readonly firstFrameSent: Promise<void>;
+    private firstVideoFrameGate?: Promise<void>;
+    firstFrameSent: Promise<void>;
 
     constructor(
         private readonly track: 'video' | 'audio',
         private readonly audioSyncOffsetMs = 0,
-        private readonly firstVideoFrameGate?: Promise<void>
+        firstVideoFrameGate?: Promise<void>
     ) {
         super({ objectMode: true, highWaterMark: 0 });
+        this.firstVideoFrameGate = firstVideoFrameGate;
         this.audioSkipRemainingMs = Math.max(0, audioSyncOffsetMs);
         this.firstFrameSent = new Promise(resolve => { this.firstFrameResolve = resolve; });
     }
@@ -94,8 +96,18 @@ export abstract class BaseMediaStream extends Writable {
      * Clears pacing state when the source is replaced. Packets still queued
      * from the old source finish their write but no longer affect pacing.
      */
-    reset(): void {
+    reset(firstVideoFrameGate?: Promise<void>): void {
         this.generation++;
+        // Release any writer waiting on the previous source's first-frame gate,
+        // then create a fresh signal for the new source generation.
+        this.firstFrameResolve();
+        this.firstFrameSubmitted = false;
+        this.firstFrameSent = new Promise(resolve => { this.firstFrameResolve = resolve; });
+        if (this.track === 'audio' && firstVideoFrameGate) {
+            this.firstVideoFrameGate = firstVideoFrameGate;
+        }
+        this.audioSkipRemainingMs = Math.max(0, this.audioSyncOffsetMs);
+        this.audioStartDelayApplied = false;
         this.ptsValue = undefined;
         this.startTime = undefined;
         this.startPts = undefined;

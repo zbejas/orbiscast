@@ -295,11 +295,13 @@ export class PersistentStream {
 
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
-            if (demuxed.audio) {
-                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs(), this.videoStream?.firstFrameSent);
-                this.audioStream.reset();
-            }
+            // Re-arm the video first-frame signal for every source (including
+            // seeks and subtitle-track swaps), then gate this source's audio on it.
             videoStream.reset();
+            if (demuxed.audio) {
+                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs(), videoStream.firstFrameSent);
+                this.audioStream.reset(videoStream.firstFrameSent);
+            }
 
             const source: ActiveSource = {
                 output: prepared.output,

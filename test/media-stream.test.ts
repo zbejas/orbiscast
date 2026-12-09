@@ -79,4 +79,45 @@ describe('first-frame audio/video synchronization', () => {
         audio.destroy();
         video.destroy();
     });
+
+    it('re-arms the audio gate for a replaced source', async () => {
+        const sendVideoFrame = vi.fn();
+        const sendAudioFrame = vi.fn();
+        const video = new VideoStream({ sendVideoFrame, sendAudioFrame: vi.fn() });
+        const audio = new AudioStream({ sendVideoFrame: vi.fn(), sendAudioFrame }, 0, video.firstFrameSent);
+        const write = (stream: AudioStream | VideoStream, pts: number) => {
+            const packet = {
+                data: Buffer.from([1]),
+                pts,
+                duration: stream instanceof AudioStream ? 20 : 1,
+                timeBase: stream instanceof AudioStream ? { num: 1, den: 1000 } : { num: 1, den: 30 },
+                free: vi.fn(),
+            };
+            const done = new Promise<void>((resolve, reject) => {
+                stream.write(packet, error => error ? reject(error) : resolve());
+            });
+            return { packet, done };
+        };
+
+        const firstAudio = write(audio, 0);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(sendAudioFrame).not.toHaveBeenCalled();
+        const firstVideo = write(video, 0);
+        await firstVideo.done;
+        await firstAudio.done;
+        expect(sendAudioFrame).toHaveBeenCalledOnce();
+
+        video.reset();
+        audio.reset(video.firstFrameSent);
+        const secondAudio = write(audio, 0);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(sendAudioFrame).toHaveBeenCalledOnce();
+        const secondVideo = write(video, 0);
+        await secondVideo.done;
+        await secondAudio.done;
+        expect(sendAudioFrame).toHaveBeenCalledTimes(2);
+
+        audio.destroy();
+        video.destroy();
+    });
 });
