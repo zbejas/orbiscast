@@ -6,6 +6,10 @@ import {
     Clock,
     Info,
     Play,
+    Search,
+    SlidersHorizontal,
+    CalendarRange,
+    Rows3,
     Tv,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -75,6 +79,9 @@ export function GuidePanel() {
     const [selected, setSelected] = useState<{ programme: ProgrammeDto; channelId: number; channelName: string } | null>(null);
     const [targetGuildId, setTargetGuildId] = useState('');
     const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('auto');
+    const [search, setSearch] = useState('');
+    const [selectedGroup, setSelectedGroup] = useState('all');
+    const [viewMode, setViewMode] = useState<'now' | 'timeline'>('now');
     const discord = useDiscordStatus();
     const startPlayback = useStartIptvPlayback();
     const availableGuilds = discord.data?.guilds.filter((guild) => guild.voiceChannels.length > 0) ?? [];
@@ -114,6 +121,26 @@ export function GuidePanel() {
     }, [guide.data]);
 
     const channels = guide.data?.channels ?? [];
+    const groups = useMemo(
+        () => [...new Set(channels.map((channel) => channel.group?.trim()).filter((group): group is string => Boolean(group)))].sort((a, b) => a.localeCompare(b)),
+        [channels]
+    );
+    const visibleChannels = useMemo(() => {
+        const term = search.trim().toLocaleLowerCase();
+        return channels.filter((channel) => {
+            if (selectedGroup !== 'all' && (channel.group ?? 'Ungrouped') !== selectedGroup) return false;
+            if (!term) return true;
+            const programmes = programmesByChannel.get(channel.tvgId ?? '') ?? [];
+            const current = programmeAt(programmes, now);
+            const next = programmeAfter(programmes, current, now);
+            return [channel.name, channel.group ?? '', current?.title ?? '', next?.title ?? '']
+                .some((value) => value.toLocaleLowerCase().includes(term))
+                || programmes.some((programme) =>
+                    programme.title.toLocaleLowerCase().includes(term)
+                    || programme.category?.toLocaleLowerCase().includes(term)
+                );
+        });
+    }, [channels, selectedGroup, search, programmesByChannel, now]);
 
     const dayLabel = (() => {
         if (isToday) return 'Today';
@@ -178,6 +205,37 @@ export function GuidePanel() {
                     </div>
                 </section>
 
+                {channels.length > 0 ? (
+                    <section className="grid gap-3 rounded-[24px] border border-border/60 bg-surface p-3 sm:grid-cols-[minmax(14rem,1.5fr)_minmax(10rem,1fr)_auto] sm:items-end">
+                        <label className="block min-w-0 text-xs font-medium text-text-muted">
+                            Find a channel or programme
+                            <span className="relative mt-1.5 block">
+                                <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
+                                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search channels, groups, now and next…" className="h-10 w-full rounded-xl border border-border bg-raised pl-9 pr-3 text-sm text-text placeholder:text-text-faint focus:border-blurple focus:outline-none" />
+                            </span>
+                        </label>
+                        <label className="block min-w-0 text-xs font-medium text-text-muted">
+                            <span className="inline-flex items-center gap-1.5"><SlidersHorizontal size={13} aria-hidden="true" /> Channel group</span>
+                            <select value={selectedGroup} onChange={(event) => setSelectedGroup(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-border bg-raised px-3 text-sm text-text">
+                                <option value="all">All groups</option>
+                                {groups.map((group) => <option key={group} value={group}>{group}</option>)}
+                                <option value="Ungrouped">Ungrouped</option>
+                            </select>
+                        </label>
+                        <div className="flex items-center justify-between gap-2 sm:justify-end">
+                            <span className="text-xs tabular-nums text-text-muted">{visibleChannels.length} of {channels.length} channels</span>
+                            <div className="inline-flex rounded-xl border border-border bg-raised p-1" role="group" aria-label="Guide view">
+                                <button type="button" onClick={() => setViewMode('now')} aria-pressed={viewMode === 'now'} className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors', viewMode === 'now' ? 'bg-primary-container text-on-primary-container' : 'text-text-muted hover:text-text')}>
+                                    <Rows3 size={14} aria-hidden="true" /> Now & Next
+                                </button>
+                                <button type="button" onClick={() => setViewMode('timeline')} aria-pressed={viewMode === 'timeline'} className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors', viewMode === 'timeline' ? 'bg-primary-container text-on-primary-container' : 'text-text-muted hover:text-text')}>
+                                    <CalendarRange size={14} aria-hidden="true" /> Timeline
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                ) : null}
+
                 {guide.isPending ? (
                     <div className="space-y-3 rounded-[28px] border border-border/60 bg-surface p-4" aria-hidden="true">
                         <Skeleton className="h-6 w-48" />
@@ -222,13 +280,22 @@ export function GuidePanel() {
                     </section>
                 ) : (
                     <>
-                        <section className="overflow-hidden rounded-[28px] border border-border/60 bg-surface md:hidden">
+                        {visibleChannels.length === 0 ? (
+                            <section className="rounded-[24px] border border-border/60 bg-surface px-5 py-10 text-center">
+                                <Tv size={24} aria-hidden="true" className="mx-auto text-text-faint" />
+                                <h2 className="mt-3 text-sm font-semibold text-text">No matching channels</h2>
+                                <p className="mt-1 text-xs text-text-muted">Try a different search or choose another group.</p>
+                                <button type="button" onClick={() => { setSearch(''); setSelectedGroup('all'); }} className={cn(buttonStyles({ variant: 'secondary', size: 'sm' }), 'mt-4')}>Clear filters</button>
+                            </section>
+                        ) : (
+                            <>
+                        <section className={cn("overflow-hidden rounded-[28px] border border-border/60 bg-surface", viewMode !== "now" && "hidden")}>
                             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                                 <h2 className="text-sm font-semibold text-text">Now and next</h2>
-                                <span className="text-[11px] text-text-muted">{channels.length} channels</span>
+                                <span className="text-[11px] text-text-muted">{visibleChannels.length} channels</span>
                             </div>
                             <ul className="divide-y divide-border">
-                                {channels.map((channel) => {
+                                {visibleChannels.map((channel) => {
                                     const programmes = programmesByChannel.get(channel.tvgId ?? '') ?? [];
                                     const current = programmeAt(programmes, now);
                                     const next = programmeAfter(programmes, current, now);
@@ -267,6 +334,9 @@ export function GuidePanel() {
                                                         <span className="block text-[11px] text-text-muted">
                                                             {guideTimeRange(current.start, current.stop)}
                                                         </span>
+                                                        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-border">
+                                                            <span className="block h-full rounded-full bg-live" style={{ width: `${clamp(((now - current.start) / (current.stop - current.start)) * 100, 0, 100)}%` }} />
+                                                        </span>
                                                     </span>
                                                     <ChevronRight
                                                         size={14}
@@ -280,17 +350,17 @@ export function GuidePanel() {
                                                 </p>
                                             )}
                                             {next ? (
-                                                <div className="mt-1.5 flex items-center gap-2 px-2.5 py-1">
-                                                    <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-                                                        Next
-                                                    </span>
-                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">
-                                                        {next.title}
-                                                    </span>
-                                                    <span className="shrink-0 font-mono text-[11px] text-text-faint">
-                                                        {guideTime(next.start)}
-                                                    </span>
-                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelected({ programme: next, channelId: channel.id, channelName: channel.name })}
+                                                    className="mt-1.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-left hover:bg-white/5"
+                                                    aria-label={`View ${next.title}, next on ${channel.name}`}
+                                                >
+                                                    <span className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">Next</span>
+                                                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{next.title}</span>
+                                                    <span className="shrink-0 font-mono text-[11px] text-text-faint">{guideTime(next.start)}</span>
+                                                    <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-faint" />
+                                                </button>
                                             ) : null}
                                         </li>
                                     );
@@ -298,12 +368,12 @@ export function GuidePanel() {
                             </ul>
                         </section>
 
-                        <section className="hidden overflow-hidden rounded-[28px] border border-border/60 bg-surface md:block">
+                        <section className={cn("overflow-hidden rounded-[28px] border border-border/60 bg-surface", viewMode !== "timeline" && "hidden")}>
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
                                 <div className="flex items-center gap-2">
                                     <h2 className="text-sm font-semibold text-text">Timeline</h2>
                                     <span className="text-[11px] text-text-muted">
-                                        {channels.length} channels · 24 hours
+                                        {visibleChannels.length} channels · 24 hours
                                     </span>
                                 </div>
                                 <span className="inline-flex items-center gap-1 text-[11px] text-text-muted">
@@ -332,7 +402,7 @@ export function GuidePanel() {
                                         </div>
                                     </div>
 
-                                    {channels.map((channel) => {
+                                    {visibleChannels.map((channel) => {
                                         const programmes = programmesByChannel.get(channel.tvgId ?? '') ?? [];
                                         return (
                                             <div
@@ -425,6 +495,8 @@ export function GuidePanel() {
                                 </div>
                             </div>
                         </section>
+                            </>
+                        )}
                     </>
                 )}
             </div>
