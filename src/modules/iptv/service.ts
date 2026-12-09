@@ -261,7 +261,7 @@ async function parsePlaylistYielding(content: string): Promise<ChannelEntry[]> {
     let lineCount = 0;
 
     while (offset < content.length) {
-        const newline = content.indexOf('\\n', offset);
+        const newline = content.indexOf('\n', offset);
         const end = newline === -1 ? content.length : newline;
         const line = content.slice(offset, end).trim();
         offset = newline === -1 ? content.length : newline + 1;
