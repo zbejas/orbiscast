@@ -1,0 +1,109 @@
+import { constants as fsConstants, promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { Encoders } from '@dank074/discord-video-stream';
+import { profileEncoderPreset, type FfmpegProfile } from './ffmpeg';
+
+const execFileAsync = promisify(execFile);
+type HardwareEncoder = 'nvenc' | 'vaapi';
+export type VideoEncoderKind = HardwareEncoder | 'software';
+type EncoderProbe = (kind: HardwareEncoder) => Promise<boolean>;
+
+export interface VideoEncoderSelection {
+    kind: VideoEncoderKind;
+    encoder: ReturnType<typeof Encoders.software>;
+}
+
+const probeCache = new Map<HardwareEncoder, Promise<boolean>>();
+
+/**
+ * Selects a hardware encoder only after FFmpeg can both enumerate it and
+ * complete a real one-frame encode. Any missing driver/device or failed probe
+ * safely falls back to the existing software encoder.
+ *
+ * ORBISCAST_VIDEO_ENCODER accepts auto, software, nvenc, or vaapi.
+ */
+export async function selectVideoEncoder(
+    profile: FfmpegProfile,
+    preference = process.env.ORBISCAST_VIDEO_ENCODER ?? 'auto',
+    probe: EncoderProbe = probeHardwareEncoder
+): Promise<VideoEncoderSelection> {
+    const requested = preference.trim().toLowerCase();
+    let selected: VideoEncoderKind = 'software';
+
+    if (requested === 'auto') {
+        if (await probe('nvenc')) selected = 'nvenc';
+        else if (await probe('vaapi')) selected = 'vaapi';
+    } else if (requested === 'nvenc' || requested === 'vaapi') {
+        if (await probe(requested)) selected = requested;
+    } else if (requested !== 'software') {
+        selected = 'software';
+    }
+
+    if (selected === 'nvenc') {
+        return {
+            kind: selected,
+            encoder: Encoders.nvenc({ preset: profile === 'quality' ? 'p5' : profile === 'low-latency' ? 'p3' : 'p4' }),
+        };
+    }
+    if (selected === 'vaapi') {
+        return {
+            kind: selected,
+            encoder: Encoders.vaapi({
+                device: process.env.ORBISCAST_VAAPI_DEVICE ?? '/dev/dri/renderD128',
+            }),
+        };
+    }
+
+    const preset = profileEncoderPreset(profile);
+    return {
+        kind: 'software',
+        encoder: Encoders.software({ x264: { preset }, x265: { preset } }),
+    };
+}
+
+async function probeHardwareEncoder(kind: HardwareEncoder): Promise<boolean> {
+    const cached = probeCache.get(kind);
+    if (cached) return cached;
+
+    const probe = (async () => {
+        try {
+            const { stdout, stderr } = await execFileAsync(
+                'ffmpeg',
+                ['-hide_banner', '-encoders'],
+                { timeout: 5_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }
+            );
+            const encoders = String(stdout) + String(stderr);
+            const encoderName = kind === 'nvenc' ? 'h264_nvenc' : 'h264_vaapi';
+            if (!encoders.includes(encoderName)) return false;
+
+            if (kind === 'nvenc') {
+                await execFileAsync('ffmpeg', [
+                    '-hide_banner', '-loglevel', 'error',
+                    '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
+                    '-frames:v', '1', '-an', '-pix_fmt', 'yuv420p',
+                    '-c:v', 'h264_nvenc', '-f', 'null', '-',
+                ], { timeout: 12_000, maxBuffer: 1024 * 1024, windowsHide: true });
+                return true;
+            }
+
+            const device = process.env.ORBISCAST_VAAPI_DEVICE ?? '/dev/dri/renderD128';
+            await fs.access(device, fsConstants.R_OK | fsConstants.W_OK);
+            await execFileAsync('ffmpeg', [
+                '-hide_banner', '-loglevel', 'error',
+                '-init_hw_device', `vaapi=va:${device}`,
+                '-filter_hw_device', 'va',
+                '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
+                '-vf', 'format=nv12,hwupload',
+                '-frames:v', '1', '-an', '-c:v', 'h264_vaapi',
+                '-f', 'null', '-',
+            ], { timeout: 12_000, maxBuffer: 1024 * 1024, windowsHide: true });
+            return true;
+        } catch {
+            return false;
+        }
+    })();
+
+    probeCache.set(kind, probe);
+    return probe;
+}

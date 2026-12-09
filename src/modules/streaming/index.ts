@@ -1,6 +1,5 @@
 import { Client } from '@lng2004/discord.js-selfbot-v13';
 import {
-    Encoders,
     GatewayOpCodes,
     Streamer,
     Utils,
@@ -9,7 +8,8 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { buildScaleFilter, profileEncoderPreset, profileInputOptions, type FfmpegProfile } from './ffmpeg';
+import { buildScaleFilter, profileInputOptions, type FfmpegProfile } from './ffmpeg';
+import { selectVideoEncoder } from './encoder';
 import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -560,8 +560,8 @@ export async function startStreaming(
     await stopStreaming();
 
     const profile = settings.ffmpegProfile;
-    const preset = profileEncoderPreset(profile);
-    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
+    const encoderSelection = await selectVideoEncoder(profile, settings.disableTranscode ? 'software' : undefined);
+    logger.info(`Using ${encoderSelection.kind} encoder for IPTV playback`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -574,7 +574,7 @@ export async function startStreaming(
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
-            encoder,
+            encoder: encoderSelection.encoder,
             inputOptions: [
                 ...profileInputOptions(profile, 'iptv', channelEntry.url),
                 ...(options.inputOptions ?? []),
@@ -623,8 +623,8 @@ export async function startMediaStreaming(
     await stopStreaming();
 
     const mediaProfile = settings.ffmpegMediaProfile;
-    const preset = profileEncoderPreset(mediaProfile);
-    const encoder = Encoders.software({ x264: { preset }, x265: { preset } });
+    const encoderSelection = await selectVideoEncoder(mediaProfile, settings.disableTranscode ? 'software' : undefined);
+    logger.info(`Using ${encoderSelection.kind} encoder for on-demand playback`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -636,7 +636,7 @@ export async function startMediaStreaming(
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
-            encoder,
+            encoder: encoderSelection.encoder,
             // On-demand media keeps the library's buffering. Low-latency
             // input flags force `low_delay` on sources that can contain
             // B-frames, and reading with `-re` leaves the demuxer without the

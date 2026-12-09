@@ -138,3 +138,16 @@ npm run admin -- auth status --data-dir=/srv/orbiscast
 - [Database](database.md) - schema and migrations
 - [Media sources](media.md) - provider transcode sessions and proxy
 - [IPTV](iptv.md) - source refresh and cache
+
+
+## Hardware video encoder selection
+
+OrbisCast checks hardware encoding before choosing it for IPTV and on-demand transcoding. The check requires FFmpeg to list the encoder and successfully encode a one-frame test; if the driver or device is unavailable, playback uses the existing software encoder.
+
+- `ORBISCAST_VIDEO_ENCODER=auto` (default): try NVENC, then VAAPI, then software.
+- `ORBISCAST_VIDEO_ENCODER=software`: always use libx264/libx265.
+- `ORBISCAST_VIDEO_ENCODER=nvenc`: test NVENC, then fall back to software if unavailable.
+- `ORBISCAST_VIDEO_ENCODER=vaapi`: test VAAPI, then fall back to software if unavailable.
+- `ORBISCAST_VAAPI_DEVICE=/dev/dri/renderD128`: optional VAAPI device override.
+
+Hardware acceleration requires the matching host driver and device access inside the container. A listed FFmpeg encoder alone is not treated as proof that the GPU is usable.
