@@ -87,6 +87,7 @@ function PosterSlot({ playback, programme, channelLogo }: { playback: PlaybackSt
                     title={programme?.title ?? playback.title ?? 'Live TV'}
                     seed={programme?.title ?? playback.title ?? 'live'}
                     src={programme?.image ?? programme?.icon ?? channelLogo ?? undefined}
+                    imageFit={programme?.image || programme?.icon ? 'cover' : 'contain'}
                     showTitle={false}
                     className="rounded-[20px] border border-live/25"
                 />
