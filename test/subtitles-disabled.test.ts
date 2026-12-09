@@ -7,12 +7,12 @@ const readProjectFile = (path: string) => readFileSync(join(process.cwd(), path)
 describe('optional subtitle playback controls', () => {
     it('gates both Media-page selectors behind the master setting', () => {
         const mediaPage = readProjectFile('web/src/routes/media.tsx');
-        const currentSelect = mediaPage.match(/<Select\\b(?=[^>]*id="current-subtitles")[^>]*>/s)?.[0] ?? '';
-        const itemSelect = mediaPage.match(/<Select\\b(?=[^>]*id="item-subtitles")[^>]*>/s)?.[0] ?? '';
+        const currentSelect = mediaPage.match(/<Select\b(?=[^>]*id="current-subtitles")[^>]*>/s)?.[0] ?? '';
+        const itemSelect = mediaPage.match(/<Select\b(?=[^>]*id="item-subtitles")[^>]*>/s)?.[0] ?? '';
 
         expect(currentSelect).toContain('disabled={!subtitlesEnabled || setSubtitle.isPending}');
         expect(itemSelect).toContain('disabled={!subtitlesEnabled}');
-        expect(mediaPage.match(/const subtitlesEnabled = settings.data\\?\\.stream.subtitlePlaybackEnabled \\?\\? false;/g)).toHaveLength(2);
+        expect(mediaPage.match(/const subtitlesEnabled = settings.data\?\.stream.subtitlePlaybackEnabled \?\? false;/g)).toHaveLength(2);
     });
 
     it('exposes an opt-in Settings switch and documents burn-in behavior', () => {
