@@ -34,16 +34,19 @@ let openH264Probe: Promise<boolean> | undefined;
 
 /**
  * Selects NVENC, VAAPI, or a software encoder only after a real one-frame test.
- * OpenH264 is preferred for software H.264 when available; libx264 remains the
- * compatibility fallback for FFmpeg builds without OpenH264.
+ * OpenH264 is the supported software fallback for Discord streaming. libx264 is
+ * only allowed when explicitly opted into because it has produced one-frame
+ * Discord stream failures in the reference implementation.
  *
  * ORBISCAST_VIDEO_ENCODER accepts auto, software, nvenc, or vaapi.
+ * ORBISCAST_ALLOW_LIBX264_FALLBACK=1 is an emergency compatibility override.
  */
 export async function selectVideoEncoder(
     profile: FfmpegProfile,
     preference = process.env.ORBISCAST_VIDEO_ENCODER ?? 'auto',
     probe: EncoderProbe = probeHardwareEncoder,
-    softwareProbe: SoftwareEncoderProbe = probeSoftwareEncoder
+    softwareProbe: SoftwareEncoderProbe = probeSoftwareEncoder,
+    allowLibx264Fallback = process.env.ORBISCAST_ALLOW_LIBX264_FALLBACK === '1'
 ): Promise<VideoEncoderSelection> {
     const softwareProbePromise = softwareProbe();
     const requested = preference.trim().toLowerCase();
@@ -59,15 +62,21 @@ export async function selectVideoEncoder(
     }
 
     const useOpenH264 = await softwareProbePromise;
-    const softwareCodec = useOpenH264 ? 'libopenh264' : 'libx264';
-    const fallbackEncoder = selected === 'software' ? undefined : createSoftwareEncoder(profile, useOpenH264);
+    const softwareCodec = useOpenH264 ? 'libopenh264' : allowLibX264Fallback ? 'libx264' : undefined;
+    if (selected === 'software' && !softwareCodec) {
+        throw new Error(
+            'No Discord-safe software H.264 encoder is available. Install FFmpeg with a working libopenh264 encoder, or explicitly set ORBISCAST_ALLOW_LIBX264_FALLBACK=1 to use the unverified libx264 fallback.'
+        );
+    }
+    const fallbackEncoder = selected === 'software' || !softwareCodec
+        ? undefined
+        : createSoftwareEncoder(profile, useOpenH264);
 
     if (selected === 'nvenc') {
         return {
             kind: selected,
             encoder: Encoders.nvenc({ preset: profile === 'quality' ? 'p5' : profile === 'low-latency' ? 'p3' : 'p4' }),
-            fallbackEncoder,
-            fallbackSoftwareCodec: softwareCodec,
+            ...(fallbackEncoder ? { fallbackEncoder, fallbackSoftwareCodec: softwareCodec } : {}),
         };
     }
     if (selected === 'vaapi') {
@@ -76,15 +85,14 @@ export async function selectVideoEncoder(
             encoder: Encoders.vaapi({
                 device: process.env.ORBISCAST_VAAPI_DEVICE ?? '/dev/dri/renderD128',
             }),
-            fallbackEncoder,
-            fallbackSoftwareCodec: softwareCodec,
+            ...(fallbackEncoder ? { fallbackEncoder, fallbackSoftwareCodec: softwareCodec } : {}),
         };
     }
 
     return {
         kind: 'software',
         encoder: createSoftwareEncoder(profile, useOpenH264),
-        softwareCodec,
+        softwareCodec: softwareCodec!,
     };
 }
 
