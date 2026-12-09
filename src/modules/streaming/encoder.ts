@@ -39,6 +39,7 @@ export async function selectVideoEncoder(
     preference = process.env.ORBISCAST_VIDEO_ENCODER ?? 'auto',
     probe: EncoderProbe = probeHardwareEncoder
 ): Promise<VideoEncoderSelection> {
+    const softwareProbePromise = softwareProbe();
     const requested = preference.trim().toLowerCase();
     let selected: VideoEncoderKind = 'software';
 
