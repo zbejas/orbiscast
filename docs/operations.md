@@ -175,3 +175,8 @@ Every 30 seconds, OrbisCast reports submitted frame rate, sender-call duration, 
 
 
 On startup, the audio sender waits for the first video frame before submitting its first audio packet, with a 1.5-second safety timeout if video does not arrive. This mirrors the first-frame synchronization used by Slopsoil while preventing an indefinite audio stall.
+
+
+## IPTV HLS master playlists
+
+For HTTP `.m3u8` master playlists, OrbisCast checks the manifest and selects the highest-bandwidth video variant when it can do so without dropping a separate external audio rendition. If the manifest uses an external audio playlist, is not a master playlist, is too large, or cannot be fetched with the supplied provider headers, OrbisCast leaves the original URL unchanged for FFmpeg. Relative variant URLs inherit the master query token only when they remain on the same origin.

@@ -10,6 +10,7 @@ import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
 import { buildScaleFilter, profileInputOptions, type FfmpegProfile } from './ffmpeg';
 import { selectVideoEncoder } from './encoder';
+import { resolveHlsMasterVariant } from './hls-variant';
 import { applyLibraryFixes } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -560,6 +561,11 @@ export async function startStreaming(
     await stopStreaming();
 
     const profile = settings.ffmpegProfile;
+    const hlsVariant = await resolveHlsMasterVariant(channelEntry.url, options.headers ?? {});
+    const sourceUrl = hlsVariant?.url ?? channelEntry.url;
+    if (hlsVariant) {
+        logger.info(`Selected HLS variant ${hlsVariant.width}x${hlsVariant.height} at ${Math.round(hlsVariant.bandwidth / 1000)} kbps`);
+    }
     const encoderSelection = await selectVideoEncoder(profile, settings.disableTranscode ? 'software' : undefined, undefined, settings.disableTranscode ? async () => false : undefined);
     logger.info(`Using ${encoderSelection.kind === 'software' ? `software (${encoderSelection.softwareCodec})` : encoderSelection.kind} encoder for IPTV playback${encoderSelection.fallbackSoftwareCodec ? `; software fallback: ${encoderSelection.fallbackSoftwareCodec}` : ''}`);
     const session = new PersistentStream(streamer);
@@ -570,7 +576,7 @@ export async function startStreaming(
     logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
 
     try {
-        return await session.start(channelEntry.url, {
+        return await session.start(sourceUrl, {
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
@@ -578,7 +584,7 @@ export async function startStreaming(
             encoderKind: encoderSelection.kind,
             fallbackEncoder: encoderSelection.fallbackEncoder,
             inputOptions: [
-                ...profileInputOptions(profile, 'iptv', channelEntry.url),
+                ...profileInputOptions(profile, 'iptv', sourceUrl),
                 ...(options.inputOptions ?? []),
             ],
             ffmpegProfile: profile,
