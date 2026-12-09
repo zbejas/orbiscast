@@ -870,13 +870,41 @@ dialog.oc-drawer::backdrop {
     isolation: isolate;
 }
 
-.oc-epg-programme[data-kind="movie"] { --oc-epg-accent: #8b5cf6; }
-.oc-epg-programme[data-kind="series"] { --oc-epg-accent: #3b82f6; }
-.oc-epg-programme[data-kind="sports"] { --oc-epg-accent: #16a34a; }
-.oc-epg-programme[data-kind="news"] { --oc-epg-accent: #dc5252; }
-.oc-epg-programme[data-kind="documentary"] { --oc-epg-accent: #0d9488; }
-.oc-epg-programme[data-kind="kids"] { --oc-epg-accent: #d69e2e; }
-.oc-epg-programme[data-kind="music"] { --oc-epg-accent: #db2777; }
+.oc-epg-programme[data-kind="movie"] {
+    --oc-epg-accent: #8b5cf6;
+    background: rgba(139, 92, 246, 0.26);
+    border-color: #8b5cf6;
+}
+.oc-epg-programme[data-kind="series"] {
+    --oc-epg-accent: #3b82f6;
+    background: rgba(59, 130, 246, 0.24);
+    border-color: #3b82f6;
+}
+.oc-epg-programme[data-kind="sports"] {
+    --oc-epg-accent: #16a34a;
+    background: rgba(22, 163, 74, 0.24);
+    border-color: #16a34a;
+}
+.oc-epg-programme[data-kind="news"] {
+    --oc-epg-accent: #dc5252;
+    background: rgba(220, 82, 82, 0.24);
+    border-color: #dc5252;
+}
+.oc-epg-programme[data-kind="documentary"] {
+    --oc-epg-accent: #0d9488;
+    background: rgba(13, 148, 136, 0.24);
+    border-color: #0d9488;
+}
+.oc-epg-programme[data-kind="kids"] {
+    --oc-epg-accent: #d69e2e;
+    background: rgba(214, 158, 46, 0.25);
+    border-color: #d69e2e;
+}
+.oc-epg-programme[data-kind="music"] {
+    --oc-epg-accent: #db2777;
+    background: rgba(219, 39, 119, 0.24);
+    border-color: #db2777;
+}
 
 .oc-epg-artwork {
     position: absolute;
