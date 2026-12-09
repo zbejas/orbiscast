@@ -3,11 +3,12 @@ import { selectVideoEncoder } from '../src/modules/streaming/encoder';
 
 describe('automatic video encoder selection', () => {
     it('prefers NVENC only after its probe succeeds', async () => {
-        const probe = vi.fn(async (kind: 'nvenc' | 'vaapi') => kind === 'nvenc');
+        const probe = vi.fn(async (kind: 'nvenc' | 'vaapi', profile: 'default' | 'quality' | 'low-latency' | 'smooth' | 'iptv-resilience') => kind === 'nvenc' && profile === 'default');
         const selection = await selectVideoEncoder('default', 'auto', probe);
         expect(selection.kind).toBe('nvenc');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('h264_nvenc');
         expect(probe).toHaveBeenCalledOnce();
+        expect(probe).toHaveBeenCalledWith('nvenc', 'default');
     });
 
     it('falls back to software when hardware probes fail', async () => {
@@ -24,6 +25,12 @@ describe('automatic video encoder selection', () => {
         expect(selection.kind).toBe('software');
         expect(selection.encoder(5000, 7500).H264?.options).toContain('-preset medium');
         expect(probe).not.toHaveBeenCalled();
+    });
+
+    it('passes the selected profile to the hardware probe', async () => {
+        const probe = vi.fn(async () => true);
+        await selectVideoEncoder('quality', 'nvenc', probe);
+        expect(probe).toHaveBeenCalledWith('nvenc', 'quality');
     });
 
     it('falls back to software if an explicitly requested hardware encoder fails its real probe', async () => {

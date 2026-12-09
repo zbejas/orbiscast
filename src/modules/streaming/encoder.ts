@@ -7,14 +7,14 @@ import { profileEncoderPreset, type FfmpegProfile } from './ffmpeg';
 const execFileAsync = promisify(execFile);
 type HardwareEncoder = 'nvenc' | 'vaapi';
 export type VideoEncoderKind = HardwareEncoder | 'software';
-type EncoderProbe = (kind: HardwareEncoder) => Promise<boolean>;
+type EncoderProbe = (kind: HardwareEncoder, profile: FfmpegProfile) => Promise<boolean>;
 
 export interface VideoEncoderSelection {
     kind: VideoEncoderKind;
     encoder: ReturnType<typeof Encoders.software>;
 }
 
-const probeCache = new Map<HardwareEncoder, Promise<boolean>>();
+const probeCache = new Map<string, Promise<boolean>>();
 
 /**
  * Selects a hardware encoder only after FFmpeg can both enumerate it and
@@ -32,10 +32,10 @@ export async function selectVideoEncoder(
     let selected: VideoEncoderKind = 'software';
 
     if (requested === 'auto') {
-        if (await probe('nvenc')) selected = 'nvenc';
-        else if (await probe('vaapi')) selected = 'vaapi';
+        if (await probe('nvenc', profile)) selected = 'nvenc';
+        else if (await probe('vaapi', profile)) selected = 'vaapi';
     } else if (requested === 'nvenc' || requested === 'vaapi') {
-        if (await probe(requested)) selected = requested;
+        if (await probe(requested, profile)) selected = requested;
     } else if (requested !== 'software') {
         selected = 'software';
     }
@@ -62,8 +62,10 @@ export async function selectVideoEncoder(
     };
 }
 
-async function probeHardwareEncoder(kind: HardwareEncoder): Promise<boolean> {
-    const cached = probeCache.get(kind);
+async function probeHardwareEncoder(kind: HardwareEncoder, profile: FfmpegProfile): Promise<boolean> {
+    const nvencPreset = profile === 'quality' ? 'p5' : profile === 'low-latency' ? 'p3' : 'p4';
+    const cacheKey = `${kind}:${kind === 'nvenc' ? nvencPreset : 'default'}`;
+    const cached = probeCache.get(cacheKey);
     if (cached) return cached;
 
     const probe = (async () => {
@@ -82,7 +84,7 @@ async function probeHardwareEncoder(kind: HardwareEncoder): Promise<boolean> {
                     '-hide_banner', '-loglevel', 'error',
                     '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
                     '-frames:v', '1', '-an', '-pix_fmt', 'yuv420p',
-                    '-c:v', 'h264_nvenc', '-f', 'null', '-',
+                    '-c:v', 'h264_nvenc', '-preset', nvencPreset, '-f', 'null', '-',
                 ], { timeout: 12_000, maxBuffer: 1024 * 1024, windowsHide: true });
                 return true;
             }
@@ -104,6 +106,6 @@ async function probeHardwareEncoder(kind: HardwareEncoder): Promise<boolean> {
         }
     })();
 
-    probeCache.set(kind, probe);
+    probeCache.set(cacheKey, probe);
     return probe;
 }

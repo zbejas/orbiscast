@@ -70,6 +70,13 @@ describe('extractXMLTVData', () => {
         expect(movie?.title).toBe('The Movie');
     });
 
+    it('cleans programme titles even when the channel element appears later in the file', async () => {
+        const outOfOrderPath = join(workDir, 'out-of-order.xml');
+        await writeFile(outOfOrderPath, `<tv><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="late"><title>Late Channel: A Show</title></programme><channel id="late"><display-name>Late Channel</display-name></channel></tv>`, 'utf8');
+        const parsed = await extractXMLTVData(outOfOrderPath);
+        expect(parsed.programmes[0]?.title).toBe('A Show');
+    });
+
     it('parses channel and programme elements incrementally with CDATA and entity decoding', async () => {
         const streamingPath = join(workDir, 'streaming.xml');
         await writeFile(streamingPath, `<?xml version="1.0"?><tv><channel id="stream"><display-name>Stream &amp; News</display-name></channel><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="stream"><title><![CDATA[Live & Special]]></title><desc>News &amp; weather</desc></programme></tv>`, 'utf8');

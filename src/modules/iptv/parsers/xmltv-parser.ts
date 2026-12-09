@@ -38,7 +38,6 @@ const sax = createRequire(join(process.cwd(), 'package.json'))('sax') as {
  */
 export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     const output: ParsedXMLTV = { channels: [], programmes: [] };
-    const programmeNodes: XmlNode[] = [];
     const parser = sax.createStream(true, { trim: false, normalize: false });
     let sawTvRoot = false;
     let currentKind: 'channel' | 'programme' | null = null;
@@ -95,7 +94,12 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
                     logger.error(`Channel extraction failed for "${currentNode.$?.id || 'unknown'}": ${error}`);
                 }
             } else {
-                programmeNodes.push(currentNode);
+                try {
+                    output.programmes.push(buildProgrammeEntry(currentNode));
+                } catch (error) {
+                    const title = extractTextContent(currentNode['title']?.[0]) || 'unknown';
+                    logger.error(`Programme extraction failed for "${title}": ${error}`);
+                }
             }
             currentKind = null;
             currentNode = null;
@@ -124,7 +128,7 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     }
 
     logger.info(`Processing ${output.channels.length} channel entries`);
-    logger.info(`Processing ${programmeNodes.length} programme entries`);
+    logger.info(`Processing ${output.programmes.length} programme entries`);
 
     const channelNameMap = new Map<string, string>();
     for (const channel of output.channels) {
@@ -133,12 +137,13 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
         }
     }
 
-    for (const programmeNode of programmeNodes) {
-        try {
-            output.programmes.push(buildProgrammeEntry(programmeNode, channelNameMap));
-        } catch (error) {
-            const title = extractTextContent(programmeNode['title']?.[0]) || 'unknown';
-            logger.error(`Programme extraction failed for "${title}": ${error}`);
+    // Channel elements are normally listed first in XMLTV, but providers are
+    // not required to order them that way. Clean duplicate prefixes after the
+    // complete channel map is available, without retaining raw programme nodes.
+    for (const programme of output.programmes) {
+        const channelName = channelNameMap.get(programme.channel);
+        if (channelName && programme.title.startsWith(`${channelName}: `)) {
+            programme.title = programme.title.substring(channelName.length + 2);
         }
     }
 
@@ -198,16 +203,10 @@ function extractChannelData(channel: any): ChannelEntry {
  * @returns Structured programme entry
  * @throws Error if programme is missing required fields
  */
-function buildProgrammeEntry(programme: any, channelNameMap: Map<string, string>): ProgrammeEntry {
+function buildProgrammeEntry(programme: XmlNode): ProgrammeEntry {
     // Extract text content fields
     let title = extractTextContent(programme['title']?.[0]);
 
-    // Strip duplicate channel name prefix if present (e.g., "One Piece: One Piece: The Movie" -> "One Piece: The Movie")
-    const channelId = programme.$.channel;
-    const channelName = channelNameMap.get(channelId);
-    if (channelName && title.startsWith(`${channelName}: `)) {
-        title = title.substring(channelName.length + 2);
-    }
     const description = extractTextContent(programme['desc']?.[0]);
     const category = extractTextContent(programme['category']?.[0]);
     const subtitle = extractTextContent(programme['sub-title']?.[0]);
