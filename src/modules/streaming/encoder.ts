@@ -2,17 +2,21 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Encoders } from '@dank074/discord-video-stream';
+import { FF_ENCODER_LIBOPENH264 } from 'node-av/constants';
 import { profileEncoderPreset, type FfmpegProfile } from './ffmpeg';
 
 const execFileAsync = promisify(execFile);
 type HardwareEncoder = 'nvenc' | 'vaapi';
 export type VideoEncoderKind = HardwareEncoder | 'software';
 type EncoderProbe = (kind: HardwareEncoder, profile: FfmpegProfile) => Promise<boolean>;
+type SoftwareEncoderProbe = () => Promise<boolean>;
 
 export interface VideoEncoderSelection {
     kind: VideoEncoderKind;
     encoder: ReturnType<typeof Encoders.software>;
     fallbackEncoder?: ReturnType<typeof Encoders.software>;
+    softwareCodec?: 'libopenh264' | 'libx264';
+    fallbackSoftwareCodec?: 'libopenh264' | 'libx264';
 }
 
 export function shouldFallbackToSoftware(
@@ -26,18 +30,20 @@ export function shouldFallbackToSoftware(
 }
 
 const probeCache = new Map<string, Promise<boolean>>();
+let openH264Probe: Promise<boolean> | undefined;
 
 /**
- * Selects a hardware encoder only after FFmpeg can both enumerate it and
- * complete a real one-frame encode. Any missing driver/device or failed probe
- * safely falls back to the existing software encoder.
+ * Selects NVENC, VAAPI, or a software encoder only after a real one-frame test.
+ * OpenH264 is preferred for software H.264 when available; libx264 remains the
+ * compatibility fallback for FFmpeg builds without OpenH264.
  *
  * ORBISCAST_VIDEO_ENCODER accepts auto, software, nvenc, or vaapi.
  */
 export async function selectVideoEncoder(
     profile: FfmpegProfile,
     preference = process.env.ORBISCAST_VIDEO_ENCODER ?? 'auto',
-    probe: EncoderProbe = probeHardwareEncoder
+    probe: EncoderProbe = probeHardwareEncoder,
+    softwareProbe: SoftwareEncoderProbe = probeSoftwareEncoder
 ): Promise<VideoEncoderSelection> {
     const softwareProbePromise = softwareProbe();
     const requested = preference.trim().toLowerCase();
@@ -52,12 +58,16 @@ export async function selectVideoEncoder(
         selected = 'software';
     }
 
-    const fallbackEncoder = selected === 'software' ? undefined : createSoftwareEncoder(profile);
+    const useOpenH264 = await softwareProbePromise;
+    const softwareCodec = useOpenH264 ? 'libopenh264' : 'libx264';
+    const fallbackEncoder = selected === 'software' ? undefined : createSoftwareEncoder(profile, useOpenH264);
+
     if (selected === 'nvenc') {
         return {
             kind: selected,
             encoder: Encoders.nvenc({ preset: profile === 'quality' ? 'p5' : profile === 'low-latency' ? 'p3' : 'p4' }),
             fallbackEncoder,
+            fallbackSoftwareCodec: softwareCodec,
         };
     }
     if (selected === 'vaapi') {
@@ -67,21 +77,60 @@ export async function selectVideoEncoder(
                 device: process.env.ORBISCAST_VAAPI_DEVICE ?? '/dev/dri/renderD128',
             }),
             fallbackEncoder,
+            fallbackSoftwareCodec: softwareCodec,
         };
     }
 
     return {
         kind: 'software',
-        encoder: createSoftwareEncoder(profile),
+        encoder: createSoftwareEncoder(profile, useOpenH264),
+        softwareCodec,
     };
 }
 
-function createSoftwareEncoder(profile: FfmpegProfile): ReturnType<typeof Encoders.software> {
+function createSoftwareEncoder(profile: FfmpegProfile, useOpenH264: boolean): ReturnType<typeof Encoders.software> {
     const preset = profileEncoderPreset(profile);
-    return Encoders.software({
+    const x264Encoder = Encoders.software({
         x264: { preset, tune: 'zerolatency' },
         x265: { preset, tune: 'zerolatency' },
     });
+    if (!useOpenH264) return x264Encoder;
+
+    return ((bitrate: number, bitrateMax: number) => {
+        const settings = x264Encoder(bitrate, bitrateMax);
+        return {
+            ...settings,
+            H264: {
+                name: FF_ENCODER_LIBOPENH264,
+                options: { profile: 'baseline' },
+            },
+        };
+    }) as ReturnType<typeof Encoders.software>;
+}
+
+async function probeSoftwareEncoder(): Promise<boolean> {
+    if (openH264Probe) return openH264Probe;
+    openH264Probe = (async () => {
+        try {
+            const { stdout, stderr } = await execFileAsync(
+                'ffmpeg',
+                ['-hide_banner', '-encoders'],
+                { timeout: 5_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true }
+            );
+            if (!(String(stdout) + String(stderr)).includes('libopenh264')) return false;
+            await execFileAsync('ffmpeg', [
+                '-hide_banner', '-loglevel', 'error',
+                '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
+                '-frames:v', '1', '-an', '-pix_fmt', 'yuv420p',
+                '-c:v', 'libopenh264', '-profile:v', 'baseline', '-bf', '0',
+                '-f', 'null', '-',
+            ], { timeout: 8_000, maxBuffer: 1024 * 1024, windowsHide: true });
+            return true;
+        } catch {
+            return false;
+        }
+    })();
+    return openH264Probe;
 }
 
 async function probeHardwareEncoder(kind: HardwareEncoder, profile: FfmpegProfile): Promise<boolean> {
