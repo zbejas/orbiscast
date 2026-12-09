@@ -105,7 +105,7 @@ async function probeHardwareEncoder(kind: HardwareEncoder, profile: FfmpegProfil
                     '-hide_banner', '-loglevel', 'error',
                     '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
                     '-frames:v', '1', '-an', '-pix_fmt', 'yuv420p',
-                    '-c:v', 'h264_nvenc', '-preset', nvencPreset, '-f', 'null', '-',
+                    '-c:v', 'h264_nvenc', '-preset', nvencPreset, '-tune', 'll', '-bf', '0', '-f', 'null', '-',
                 ], { timeout: 12_000, maxBuffer: 1024 * 1024, windowsHide: true });
                 return true;
             }
@@ -118,7 +118,7 @@ async function probeHardwareEncoder(kind: HardwareEncoder, profile: FfmpegProfil
                 '-filter_hw_device', 'va',
                 '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=1',
                 '-vf', 'format=nv12,hwupload',
-                '-frames:v', '1', '-an', '-c:v', 'h264_vaapi',
+                '-frames:v', '1', '-an', '-c:v', 'h264_vaapi', '-bf', '0',
                 '-f', 'null', '-',
             ], { timeout: 12_000, maxBuffer: 1024 * 1024, windowsHide: true });
             return true;
