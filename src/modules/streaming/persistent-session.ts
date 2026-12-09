@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream';
 import { demux, Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
 import { shouldFallbackToSoftware, type VideoEncoderKind } from './encoder';
 import { AudioStream, VideoStream } from './media-stream';
-import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, KEYFRAME_OPTIONS, NVENC_REALTIME_OPTIONS, REALTIME_VIDEO_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, audioSyncOffsetMs, KEYFRAME_OPTIONS, NVENC_REALTIME_OPTIONS, REALTIME_VIDEO_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -292,7 +292,7 @@ export class PersistentStream {
             streamSetupComplete = true;
 
             if (demuxed.audio) {
-                this.audioStream ??= new AudioStream(connection);
+                this.audioStream ??= new AudioStream(connection, audioSyncOffsetMs());
                 this.audioStream.reset();
             }
             videoStream.reset();

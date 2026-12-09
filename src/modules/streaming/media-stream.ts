@@ -46,9 +46,12 @@ export abstract class BaseMediaStream extends Writable {
     private lateFrames = 0;
     private latenessMs = 0;
     private maxLatenessMs = 0;
+    private audioSkipRemainingMs: number;
+    private audioStartDelayApplied = false;
 
-    constructor(private readonly track: 'video' | 'audio') {
+    constructor(private readonly track: 'video' | 'audio', private readonly audioSyncOffsetMs = 0) {
         super({ objectMode: true, highWaterMark: 0 });
+        this.audioSkipRemainingMs = Math.max(0, audioSyncOffsetMs);
     }
 
     /** Returns delivery and pacing counters, optionally starting a fresh window. */
@@ -182,6 +185,15 @@ export abstract class BaseMediaStream extends Writable {
 
             const frametime = Math.max(0, (Number(duration) / timeBase.den) * timeBase.num * 1000);
             const framePts = (Number(pts) / timeBase.den) * timeBase.num * 1000;
+            if (this.track === 'audio' && this.audioSyncOffsetMs > 0 && this.audioSkipRemainingMs > 0) {
+                this.audioSkipRemainingMs -= frametime;
+                return;
+            }
+            if (this.track === 'audio' && this.audioSyncOffsetMs < 0 && !this.audioStartDelayApplied) {
+                this.audioStartDelayApplied = true;
+                await sleep(-this.audioSyncOffsetMs);
+                if (generation !== this.generation) return;
+            }
             const sendStart = performance.now();
             await this.sendFrame(Buffer.from(data), frametime);
             if (generation !== this.generation) return;
@@ -233,8 +245,8 @@ export class VideoStream extends BaseMediaStream {
 }
 
 export class AudioStream extends BaseMediaStream {
-    constructor(private readonly connection: MediaSender) {
-        super('audio');
+    constructor(private readonly connection: MediaSender, audioSyncOffsetMs = 0) {
+        super('audio', audioSyncOffsetMs);
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {

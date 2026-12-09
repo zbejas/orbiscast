@@ -17,6 +17,14 @@ export const FFMPEG_LOG_LINES = 25;
  */
 export const AUDIO_SYNC_OPTIONS = ['-af', 'aresample=async=1000:first_pts=0'];
 
+/** Optional calibrated audio offset. Positive drops initial audio; negative delays audio. */
+export function audioSyncOffsetMs(value = process.env.ORBISCAST_AV_SYNC_MS): number {
+    if (!value?.trim()) return 0;
+    const parsed = Number(value.trim());
+    if (!Number.isFinite(parsed)) return 0;
+    return Math.max(-5000, Math.min(5000, Math.trunc(parsed)));
+}
+
 /**
  * The Discord video-stream library's normal GOP is one second. Keep OrbisCast
  * aligned with that recovery cadence rather than lengthening keyframe spacing.

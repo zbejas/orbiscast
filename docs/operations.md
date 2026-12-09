@@ -151,3 +151,14 @@ OrbisCast checks hardware encoding before choosing it for IPTV and on-demand tra
 - `ORBISCAST_VAAPI_DEVICE=/dev/dri/renderD128`: optional VAAPI device override.
 
 Hardware acceleration requires the matching host driver and device access inside the container. A listed FFmpeg encoder alone is not treated as proof that the GPU is usable.
+
+
+## Audio/video sync calibration
+
+Audio and video are paced independently against their media timestamps. OrbisCast logs the observed A/V PTS offset every 30 seconds. If a real playback test confirms a consistent offset, `ORBISCAST_AV_SYNC_MS` can apply a small one-time audio start adjustment:
+
+- Positive values discard initial audio frames to advance audio when it is behind.
+- Negative values delay audio start when audio is ahead.
+- The default is `0` (no adjustment); values are clamped to +/-5000 ms.
+
+Do not set an offset based on guesswork. Measure playback first, change the value, and re-test both IPTV and on-demand streams.
