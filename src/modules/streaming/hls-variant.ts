@@ -6,6 +6,7 @@ export interface HlsVariantSelection {
     bandwidth: number;
     width: number;
     height: number;
+    externalAudioIgnored?: boolean;
 }
 
 /** Parse the attribute list used by EXT-X-STREAM-INF and EXT-X-MEDIA. */
@@ -28,7 +29,8 @@ function parseHlsAttributes(value: string): Record<string, string> {
  */
 export function selectHighestBandwidthHlsVariant(
     masterUrl: string,
-    playlist: string
+    playlist: string,
+    ignoreExternalAudio = false
 ): HlsVariantSelection | null {
     if (!playlist.replace(/^\uFEFF/, '').trimStart().startsWith('#EXTM3U')) return null;
 
@@ -80,7 +82,8 @@ export function selectHighestBandwidthHlsVariant(
     if (selected.bandwidth <= 0 && selected.width <= 0 && selected.height <= 0) return null;
 
     const audioGroup = selected.attributes.AUDIO;
-    if (audioGroup && externalAudioGroups.has(audioGroup)) return null;
+    const externalAudioIgnored = Boolean(audioGroup && externalAudioGroups.has(audioGroup));
+    if (externalAudioIgnored && !ignoreExternalAudio) return null;
 
     try {
         const master = new URL(masterUrl);
@@ -94,6 +97,7 @@ export function selectHighestBandwidthHlsVariant(
             bandwidth: selected.bandwidth,
             width: selected.width,
             height: selected.height,
+            ...(externalAudioIgnored ? { externalAudioIgnored: true } : {}),
         };
     } catch {
         return null;
@@ -103,7 +107,8 @@ export function selectHighestBandwidthHlsVariant(
 /** Resolve an HTTP HLS master to its best safe variant; otherwise retain the original URL. */
 export async function resolveHlsMasterVariant(
     sourceUrl: string,
-    headers: Record<string, string> = {}
+    headers: Record<string, string> = {},
+    ignoreExternalAudio = process.env.ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO === '1'
 ): Promise<HlsVariantSelection | null> {
     if (!/^https?:\/\//i.test(sourceUrl) || !/\.m3u8(?:[?#]|$)/i.test(sourceUrl)) {
         return null;
@@ -121,7 +126,7 @@ export async function resolveHlsMasterVariant(
         if (new URL(finalUrl).origin !== new URL(sourceUrl).origin) return null;
         const playlist = await response.text();
         if (Buffer.byteLength(playlist, 'utf8') > MAX_HLS_PLAYLIST_BYTES) return null;
-        return selectHighestBandwidthHlsVariant(finalUrl, playlist);
+        return selectHighestBandwidthHlsVariant(finalUrl, playlist, ignoreExternalAudio);
     } catch {
         // Resolution is an optimization; FFmpeg still gets the original URL on any probe failure.
         return null;

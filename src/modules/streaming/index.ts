@@ -563,6 +563,9 @@ export async function startStreaming(
     const profile = settings.ffmpegProfile;
     const hlsVariant = await resolveHlsMasterVariant(channelEntry.url, options.headers ?? {});
     const sourceUrl = hlsVariant?.url ?? channelEntry.url;
+    if (hlsVariant?.externalAudioIgnored) {
+        logger.warn('Ignoring the external HLS audio rendition because ORBISCAST_HLS_IGNORE_EXTERNAL_AUDIO=1');
+    }
     if (hlsVariant) {
         logger.info(`Selected HLS variant ${hlsVariant.width}x${hlsVariant.height} at ${Math.round(hlsVariant.bandwidth / 1000)} kbps`);
     }

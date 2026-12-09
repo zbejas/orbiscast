@@ -34,6 +34,17 @@ describe('HLS master variant selection', () => {
         expect(selectHighestBandwidthHlsVariant('https://iptv.example/master.m3u8', master)).toBeNull();
     });
 
+    it('can ignore a failing external audio rendition when explicitly configured', () => {
+        const master = [
+            '#EXTM3U',
+            '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",URI="audio/index.m3u8"',
+            '#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,AUDIO="audio"',
+            'video/index.m3u8',
+        ].join('\\n');
+        const selected = selectHighestBandwidthHlsVariant('https://iptv.example/master.m3u8', master, true);
+        expect(selected?.url).toBe('https://iptv.example/video/index.m3u8');
+        expect(selected?.externalAudioIgnored).toBe(true);
+    });
     it('preserves master query tokens for same-origin relative variants', () => {
         const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\nvariant.m3u8';
         const selected = selectHighestBandwidthHlsVariant('https://iptv.example/live/master.m3u8?token=secret', master);
