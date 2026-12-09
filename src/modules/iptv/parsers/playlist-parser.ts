@@ -128,7 +128,6 @@ function parseFlexibleFormat(line: string): ChannelEntry | null {
 
     const tvgId = tvgIdMatch ? tvgIdMatch[1] : '';
     const tvgName = channelName || tvgId;
-    const tvgLogo = tvgLogo;
     const groupTitle = groupTitleMatch ? groupTitleMatch[1] : '';
     const country = groupTitle ? groupTitle.split(': |')[0] : '';
 
