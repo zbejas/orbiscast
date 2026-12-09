@@ -1,15 +1,26 @@
-# Contributing to This Project
+# Contributing
 
-Welcome! This is a personal or small-scale project I’m working on. Want to suggest a change or report an issue? Here’s how:
+Contributions to OrbisCast are welcome. Before opening a pull request, review the project documentation and run the relevant checks locally.
 
-## How to Contribute
+## Reporting issues
 
-1. **Issues**: Feel free to open an issue in the [GitHub Issues](https://github.com/zbejas/orbiscast/issues) section if you spot a bug or have a suggestion.
-2. **Pull Requests**: If you’d like to propose a change, fork the repository, make your changes, and submit a [pull request](https://github.com/zbejas/orbiscast/pulls).
+Use [GitHub Issues](https://github.com/zbejas/orbiscast/issues) to report reproducible bugs or propose improvements. Include the application version, deployment method, relevant logs with credentials removed, and steps to reproduce the issue.
 
-## Guidelines
+## Pull requests
 
-- Keep it simple.
-- No formal code style or requirements, but try to keep it consistent with the existing code.
+1. Create a focused branch from the current default branch.
+2. Keep each change scoped and use a descriptive commit message.
+3. Add or update tests when behavior changes.
+4. Update the documentation when user-visible behavior, configuration, or deployment requirements change.
+5. Run typechecking, unit/API tests, and the production build before submitting.
+6. Describe the change, its rationale, and the validation performed.
 
-_This project is mostly for my personal use, so I may not respond quickly. Thanks for understanding!_
+## Engineering standards
+
+- Follow the existing TypeScript and React conventions.
+- Preserve compatibility with existing SQLite data and include migrations when schema changes require them.
+- Do not commit secrets, provider credentials, private playlist URLs, build output, or application data.
+- Keep sensitive values out of logs and error responses.
+- Preserve the documented runtime constraints and playback safety defaults.
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the project layout, local workflow, and engineering constraints.
