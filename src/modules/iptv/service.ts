@@ -239,7 +239,7 @@ export class IptvService {
         );
 
         if (xmltvUrl && programmes.length > 0) {
-            const inserted = replaceSourceProgrammes(this.db, sourceId, programmes);
+            const inserted = await replaceSourceProgrammes(this.db, sourceId, programmes);
             logger.info(`Source ${sourceId}: ${inserted} programmes stored`);
             pruneProgrammes(this.db, Math.floor(Date.now() / 1000) - PROGRAMME_RETENTION_DAYS * 86400);
         }
