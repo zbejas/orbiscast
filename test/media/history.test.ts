@@ -285,8 +285,8 @@ describe('media playback history', () => {
         expect(streaming.subtitleIndexes.at(-1)).toBe(2);
 
         settings.update({ stream: { subtitlePlaybackEnabled: false } });
-        await vi.waitFor(() => expect(streaming.subtitleIndexes.at(-1)).toBeNull());
-        expect(media.getQueue()[0]?.subtitleMode).toBe('off');
+        await vi.waitFor(() => expect(media.getQueue()[0]?.subtitleMode).toBe('off'));
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
     });
 
     it('keeps subtitles off and rejects track selection while the master switch is disabled', async () => {
