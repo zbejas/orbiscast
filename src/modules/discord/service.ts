@@ -939,7 +939,10 @@ export class DiscordService {
         const settings = this.settings.getStream();
         if (!settings.announcePlaybackStarts || !settings.announcementChannelId.trim()) return;
 
-        const marker = '||orbiscast-playback-start||';
+        // Also recognize the old marker during migration so previously sent
+        // announcements can still be cleaned up. New announcements are
+        // identified by their stable @everyone playback-start prefix.
+        const legacyMarker = '||orbiscast-playback-start||';
         const cutoff = Date.now() - 8 * 60 * 60 * 1000;
         for (const guild of client.guilds.cache.values()) {
             const channel = await guild.channels.fetch(settings.announcementChannelId.trim()).catch(() => null);
@@ -948,7 +951,12 @@ export class DiscordService {
             if (!messages) continue;
 
             for (const message of messages.values()) {
-                if (message.author.id !== client.user.id || !message.content.includes(marker)) continue;
+                const isPlaybackAnnouncement =
+                    message.content.startsWith('@everyone 📺 ') ||
+                    message.content.startsWith('@everyone 🎬 ');
+                const isLegacyMarkedAnnouncement = message.content.includes(legacyMarker);
+                if (message.author.id !== client.user.id ||
+                    (!isPlaybackAnnouncement && !isLegacyMarkedAnnouncement)) continue;
                 if (message.createdTimestamp <= cutoff) {
                     await message.delete().catch(error => logger.debug(
                         `Could not delete expired OrbisCast announcement: ${error instanceof Error ? error.message : String(error)}`
@@ -1101,8 +1109,9 @@ export class DiscordService {
                 }
             }
 
-            // Hidden marker lets maintenance identify OrbisCast announcements.
-            lines.push('', '||orbiscast-playback-start||');
+            // The announcement text itself identifies these bot messages for
+            // expiry cleanup. Do not append a spoiler marker: Discord renders it
+            // as a visible clickable box in some clients.
             await channel.send({
                 content: lines.join('\n'),
                 allowedMentions: { parse: ['everyone'] },

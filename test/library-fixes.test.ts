@@ -25,6 +25,7 @@ describe('discord-video-stream fixes', () => {
             ...load('client/processing/SPSVUIRewriter.js'),
             ...load('client/voice/BitrateCalculator.js'),
             ...load('client/voice/WebRtcWrapper.js'),
+            ...load('media/BaseMediaStream.js'),
         };
     });
 
@@ -96,6 +97,8 @@ describe('discord-video-stream fixes', () => {
         expect(calculator.addSample).toHaveBeenCalledWith(frame.length);
         expect(pacer.setBitrate).toHaveBeenCalledWith(2_500_000);
     });
+
+
 
     it('is safe to apply more than once', async () => {
         await applyLibraryFixes();

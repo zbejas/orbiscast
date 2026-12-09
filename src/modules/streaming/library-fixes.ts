@@ -78,6 +78,7 @@ export function applyLibraryFixes(): Promise<void> {
     return fixesPromise;
 }
 
+
 /**
  * Wraps `WebRtcConnWrapper.sendVideoFrame` so a frame the library cannot
  * process is dropped and logged instead of crashing the process.

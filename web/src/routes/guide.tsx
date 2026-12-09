@@ -5,6 +5,7 @@ import {
     ChevronRight,
     Clock,
     Info,
+    LocateFixed,
     Play,
     Search,
     SlidersHorizontal,
@@ -141,6 +142,20 @@ export function GuidePanel() {
                 );
         });
     }, [channels, selectedGroup, search, programmesByChannel, now]);
+
+    const jumpTimelineToNow = () => {
+        const viewport = epgScrollRef.current;
+        const scroller = viewport?.firstElementChild as HTMLElement | null;
+        if (!viewport || !scroller) return;
+        const channelWidth = scroller.querySelector('.oc-epg-channel')?.getBoundingClientRect().width ?? 208;
+        const timelineWidth = Math.max(0, scroller.scrollWidth - channelWidth);
+        const ratio = clamp((now - dayStart) / (dayEnd - dayStart), 0, 1);
+        const currentOffset = channelWidth + timelineWidth * ratio;
+        viewport.scrollTo({
+            left: Math.max(0, currentOffset - viewport.clientWidth * 0.4),
+            behavior: 'smooth',
+        });
+    };
 
     const dayLabel = (() => {
         if (isToday) return 'Today';
@@ -369,17 +384,34 @@ export function GuidePanel() {
                         </section>
 
                         <section className={cn("overflow-hidden rounded-[28px] border border-border/60 bg-surface", viewMode !== "timeline" && "hidden")}>
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-                                <div className="flex items-center gap-2">
-                                    <h2 className="text-sm font-semibold text-text">Timeline</h2>
-                                    <span className="text-[11px] text-text-muted">
-                                        {visibleChannels.length} channels · 24 hours
-                                    </span>
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                                <div className="flex min-w-0 items-center gap-3">
+                                    <div className="min-w-0">
+                                        <h2 className="text-sm font-semibold text-text">Programme timeline</h2>
+                                        <p className="mt-0.5 text-[11px] text-text-muted">
+                                            {visibleChannels.length} channels <span aria-hidden="true">·</span> {dayLabel} <span aria-hidden="true">·</span> 24-hour schedule
+                                        </p>
+                                    </div>
+                                    {isToday ? (
+                                        <StatusPill tone="live" dot pulse>Live</StatusPill>
+                                    ) : null}
                                 </div>
-                                <span className="inline-flex items-center gap-1 text-[11px] text-text-muted">
-                                    <Info size={13} aria-hidden="true" className="text-text-faint" />
-                                    Scroll sideways for the full day. Select a programme for details.
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="hidden items-center gap-1 text-[11px] text-text-muted sm:inline-flex">
+                                        <Info size={13} aria-hidden="true" className="text-text-faint" />
+                                        Select any programme for details and playback.
+                                    </span>
+                                    {isToday ? (
+                                        <button
+                                            type="button"
+                                            onClick={jumpTimelineToNow}
+                                            className={cn(buttonStyles({ variant: 'secondary', size: 'sm' }), 'gap-1.5')}
+                                        >
+                                            <LocateFixed size={13} aria-hidden="true" />
+                                            Jump to now
+                                        </button>
+                                    ) : null}
+                                </div>
                             </div>
 
                             <div ref={epgScrollRef} className="oc-epg-scroll">
@@ -409,7 +441,7 @@ export function GuidePanel() {
                                                 key={channel.id}
                                                 className="grid grid-cols-[13rem_minmax(0,1fr)] border-t border-border"
                                             >
-                                                <div className="oc-epg-channel flex h-16 items-center gap-2.5 px-3">
+                                                <div className="oc-epg-channel flex h-[4.75rem] items-center gap-2.5 px-3">
                                                     <ChannelMark name={channel.name} size="sm" src={channel.logo} />
                                                     <div className="min-w-0">
                                                         <p className="truncate text-xs font-medium text-text">
@@ -420,7 +452,7 @@ export function GuidePanel() {
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="relative h-16">
+                                                <div className="relative h-[4.75rem]">
                                                     <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(24,minmax(0,1fr))]">
                                                         {HOURS.map((hour) => (
                                                             <div
@@ -461,14 +493,16 @@ export function GuidePanel() {
                                                                     width: `calc(${width}% - 2px)`,
                                                                 }}
                                                             >
-                                                                <span className="block truncate font-medium">
-                                                                    {programme.title}
+                                                                <span className="flex min-w-0 items-center gap-1.5">
+                                                                    {active ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-live" aria-hidden="true" /> : null}
+                                                                    <span className="block truncate font-semibold">{programme.title}</span>
                                                                 </span>
-                                                                {short ? null : (
-                                                                    <span className="block truncate font-mono text-[11px] tabular-nums text-text-muted">
-                                                                        {guideTimeRange(programme.start, programme.stop)}
-                                                                    </span>
-                                                                )}
+                                                                <span className="mt-1 block truncate font-mono text-[10px] tabular-nums text-text-muted">
+                                                                    {guideTimeRange(programme.start, programme.stop)}
+                                                                </span>
+                                                                {programme.category && !short ? (
+                                                                    <span className="mt-0.5 block truncate text-[10px] text-text-faint">{programme.category}</span>
+                                                                ) : null}
                                                             </button>
                                                         );
                                                     })}
