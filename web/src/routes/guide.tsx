@@ -36,7 +36,6 @@ import {
 } from '@/lib/format';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MINUTE_MS = 60 * 1000;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 function programmeAt(programmes: ProgrammeDto[], timestamp: number): ProgrammeDto | undefined {
@@ -507,6 +506,7 @@ export function GuidePanel() {
                                                                 }
                                                                 className="oc-epg-programme"
                                                                 data-current={active ? 'true' : undefined}
+                                                        data-artwork={programme.image || programme.icon ? 'true' : undefined}
                                                                 style={{
                                                                     left: `${left}%`,
                                                                     width: `calc(${width}% - 2px)`,
