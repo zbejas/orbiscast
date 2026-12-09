@@ -20,6 +20,9 @@ const SAMPLE_XMLTV = `<?xml version="1.0" encoding="UTF-8"?>
     <title>News</title>
     <desc>Daily news bulletin</desc>
     <category>News</category>
+    <category>Current Affairs</category>
+    <image src="http://example.com/news.jpg" />
+    <icon src="http://example.com/news-icon.png" />
     <episode-num system="xmltv_ns">0.4.0/1</episode-num>
   </programme>
   <programme start="20240101130000 +0000" stop="20240101140000 +0000" channel="cnn">
@@ -59,6 +62,9 @@ describe('extractXMLTVData', () => {
         const news = parsed.programmes.find(programme => programme.channel === 'bbc1');
         expect(news?.title).toBe('News');
         expect(news?.description).toBe('Daily news bulletin');
+        expect(news?.category).toBe('News / Current Affairs');
+        expect(news?.image).toBe('http://example.com/news.jpg');
+        expect(news?.icon).toBe('http://example.com/news-icon.png');
         expect(news?.start_timestamp).toBe(1704110400);
         expect(news?.stop_timestamp).toBe(1704114000);
         expect(news?.season).toBe(1);
