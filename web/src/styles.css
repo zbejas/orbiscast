@@ -802,7 +802,7 @@ dialog.oc-drawer::backdrop {
     max-block-size: min(76dvh, 54rem);
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     scrollbar-width: auto;
     scrollbar-color: var(--color-outline) var(--color-surface-container);
     background: var(--color-surface);
