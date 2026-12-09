@@ -21,6 +21,7 @@ OrbisCast brings live IPTV and on-demand media from Plex, Jellyfin, and Emby int
 - Connect Plex, Jellyfin, and Emby media servers.
 - Browse enabled movie and television libraries, search titles, and filter by library or genre.
 - View media details, artwork, seasons, and episodes.
+- Prefer the default English audio track, or the first available English track, when provider metadata identifies one.
 - Add individual titles, episodes, seasons, or shows to a shared playback queue.
 - Control playback with play, pause, resume, seek, stop, skip, reorder, shuffle, and remove actions.
 - Save playback history and resume titles from the Dashboard or Media page.
@@ -31,7 +32,7 @@ OrbisCast brings live IPTV and on-demand media from Plex, Jellyfin, and Emby int
 ### Discord streaming
 - Connect a Discord bot for slash commands and a Discord streaming account for voice playback.
 - Invite the bot to Discord servers and complete the streamer account join flow.
-- Route playback to a selected guild voice channel, with configurable automatic channel matching.
+- Route playback to a selected guild voice channel, with configurable voice destinations for IPTV programme categories.
 - Register slash commands in each guild and manage command access with a per-guild role allowlist.
 - Publish configurable stream-start announcements to a selected text channel.
 - Recover stalled media playback without unnecessarily rebuilding the Discord voice connection.
@@ -57,7 +58,7 @@ OrbisCast brings live IPTV and on-demand media from Plex, Jellyfin, and Emby int
 - Provider-side transcoding for Plex, Jellyfin, and Emby media.
 
 > [!IMPORTANT]
-> Subtitle playback is currently disabled in OrbisCast. Subtitle selectors and subtitle switching are not available. This is intentional and must remain disabled.
+> Subtitle playback is opt-in and disabled by default. The Media-page subtitle controls remain disabled unless the setting is explicitly enabled. Keep the default disabled.
 
 ## Requirements
 
