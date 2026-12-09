@@ -25,6 +25,8 @@ export const KEYFRAME_INTERVAL_SECONDS = 1;
 
 /** Discord's SPS rewrite advertises zero frame reordering; encoders must match. */
 export const REALTIME_VIDEO_OPTIONS = ['-bf', '0'];
+/** NVENC's low-latency tune complements the no-B-frame output constraint. */
+export const NVENC_REALTIME_OPTIONS = ['-tune', 'll'];
 export const KEYFRAME_OPTIONS = [
     '-force_key_frames',
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,

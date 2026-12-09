@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { selectVideoEncoder } from '../src/modules/streaming/encoder';
+import { selectVideoEncoder, shouldFallbackToSoftware } from '../src/modules/streaming/encoder';
 
 describe('automatic video encoder selection', () => {
     it('prefers NVENC only after its probe succeeds', async () => {
@@ -7,6 +7,7 @@ describe('automatic video encoder selection', () => {
         const selection = await selectVideoEncoder('default', 'auto', probe);
         expect(selection.kind).toBe('nvenc');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('h264_nvenc');
+        expect(selection.fallbackEncoder?.(5000, 7500).H264?.name).toBe('libx264');
         expect(probe).toHaveBeenCalledOnce();
         expect(probe).toHaveBeenCalledWith('nvenc', 'default');
     });
@@ -17,6 +18,15 @@ describe('automatic video encoder selection', () => {
         expect(selection.kind).toBe('software');
         expect(selection.encoder(5000, 7500).H264?.name).toBe('libx264');
         expect(probe).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries in software only for an early hardware encoder startup failure', () => {
+        expect(shouldFallbackToSoftware('nvenc', 'Error while opening encoder', false, false)).toBe(true);
+        expect(shouldFallbackToSoftware('vaapi', 'Failed to create hardware device', false, false)).toBe(true);
+        expect(shouldFallbackToSoftware('nvenc', 'No video stream in media', false, false)).toBe(false);
+        expect(shouldFallbackToSoftware('nvenc', 'Error while opening encoder', true, false)).toBe(false);
+        expect(shouldFallbackToSoftware('nvenc', 'Error while opening encoder', false, true)).toBe(false);
+        expect(shouldFallbackToSoftware('software', 'Error while opening encoder', false, false)).toBe(false);
     });
 
     it('falls back to VAAPI when NVENC is unavailable', async () => {

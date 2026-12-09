@@ -12,6 +12,17 @@ type EncoderProbe = (kind: HardwareEncoder, profile: FfmpegProfile) => Promise<b
 export interface VideoEncoderSelection {
     kind: VideoEncoderKind;
     encoder: ReturnType<typeof Encoders.software>;
+    fallbackEncoder?: ReturnType<typeof Encoders.software>;
+}
+
+export function shouldFallbackToSoftware(
+    kind: VideoEncoderKind,
+    failureDetails: string,
+    setupComplete: boolean,
+    fallbackAttempted: boolean
+): boolean {
+    if (kind === 'software' || setupComplete || fallbackAttempted) return false;
+    return /nvenc|vaapi|cuda|hardware|failed to create.*device|error while opening encoder|error initializing output stream|access unit too large/i.test(failureDetails);
 }
 
 const probeCache = new Map<string, Promise<boolean>>();
@@ -40,10 +51,12 @@ export async function selectVideoEncoder(
         selected = 'software';
     }
 
+    const fallbackEncoder = selected === 'software' ? undefined : createSoftwareEncoder(profile);
     if (selected === 'nvenc') {
         return {
             kind: selected,
             encoder: Encoders.nvenc({ preset: profile === 'quality' ? 'p5' : profile === 'low-latency' ? 'p3' : 'p4' }),
+            fallbackEncoder,
         };
     }
     if (selected === 'vaapi') {
@@ -52,17 +65,22 @@ export async function selectVideoEncoder(
             encoder: Encoders.vaapi({
                 device: process.env.ORBISCAST_VAAPI_DEVICE ?? '/dev/dri/renderD128',
             }),
+            fallbackEncoder,
         };
     }
 
-    const preset = profileEncoderPreset(profile);
     return {
         kind: 'software',
-        encoder: Encoders.software({
-            x264: { preset, tune: 'zerolatency' },
-            x265: { preset, tune: 'zerolatency' },
-        }),
+        encoder: createSoftwareEncoder(profile),
     };
+}
+
+function createSoftwareEncoder(profile: FfmpegProfile): ReturnType<typeof Encoders.software> {
+    const preset = profileEncoderPreset(profile);
+    return Encoders.software({
+        x264: { preset, tune: 'zerolatency' },
+        x265: { preset, tune: 'zerolatency' },
+    });
 }
 
 async function probeHardwareEncoder(kind: HardwareEncoder, profile: FfmpegProfile): Promise<boolean> {

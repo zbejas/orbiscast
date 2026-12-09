@@ -1,7 +1,8 @@
 import type { Readable } from 'node:stream';
 import { demux, Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
+import { shouldFallbackToSoftware, type VideoEncoderKind } from './encoder';
 import { AudioStream, VideoStream } from './media-stream';
-import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, KEYFRAME_OPTIONS, REALTIME_VIDEO_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
+import { appendFfmpegLine, AUDIO_SYNC_OPTIONS, KEYFRAME_OPTIONS, NVENC_REALTIME_OPTIONS, REALTIME_VIDEO_OPTIONS, profileOutputOptions, type FfmpegProfile } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -27,6 +28,8 @@ export interface PersistentStreamOptions {
     bitrateVideo: number;
     bitrateVideoMax: number;
     encoder: ReturnType<typeof Encoders.software>;
+    encoderKind: VideoEncoderKind;
+    fallbackEncoder?: ReturnType<typeof Encoders.software>;
     inputOptions: string[];
     ffmpegProfile: FfmpegProfile;
     headers: Record<string, string>;
@@ -74,6 +77,7 @@ export class PersistentStream {
     private queue: Promise<void> = Promise.resolve();
     private metricsInterval: ReturnType<typeof setInterval> | null = null;
     private metricsWindowStartedAt = 0;
+    private softwareFallbackAttempted = false;
 
     constructor(private readonly streamer: Streamer) {}
 
@@ -89,6 +93,7 @@ export class PersistentStream {
         this.stopped = false;
         this.paused = false;
         this.recoveryAttempts = 0;
+        this.softwareFallbackAttempted = false;
         const session = new Promise<StreamResult>(resolve => {
             this.resolveSession = resolve;
         });
@@ -223,6 +228,7 @@ export class PersistentStream {
                         ? ['-vf', this.options.scaleFilter]
                         : []),
                     ...(!this.options.noTranscoding ? REALTIME_VIDEO_OPTIONS : []),
+                    ...(!this.options.noTranscoding && this.options.encoderKind === 'nvenc' ? NVENC_REALTIME_OPTIONS : []),
                     ...(!this.options.noTranscoding ? KEYFRAME_OPTIONS : []),
                     ...(!this.options.noTranscoding ? AUDIO_SYNC_OPTIONS : []),
                     ...profileOutputOptions(this.options.ffmpegProfile),
@@ -233,6 +239,7 @@ export class PersistentStream {
         const ffmpeg = prepared.promise as FfmpegProcess;
         const ffmpegLog: string[] = [];
         let ffmpegTailLogged = false;
+        let streamSetupComplete = false;
         const logFfmpegTail = () => {
             if (ffmpegTailLogged || ffmpegLog.length === 0) return;
             ffmpegTailLogged = true;
@@ -282,6 +289,7 @@ export class PersistentStream {
 
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
+            streamSetupComplete = true;
 
             if (demuxed.audio) {
                 this.audioStream ??= new AudioStream(connection);
@@ -346,6 +354,23 @@ export class PersistentStream {
                 // The aborted FFmpeg process is expected to fail.
             }
             logFfmpegTail();
+            const failureDetails = `${String(error)}\n${ffmpegLog.join('\n')}`;
+            if (
+                this.options?.fallbackEncoder &&
+                shouldFallbackToSoftware(
+                    this.options.encoderKind,
+                    failureDetails,
+                    streamSetupComplete,
+                    this.softwareFallbackAttempted
+                )
+            ) {
+                const failedEncoder = this.options.encoderKind;
+                this.softwareFallbackAttempted = true;
+                this.options.encoder = this.options.fallbackEncoder;
+                this.options.encoderKind = 'software';
+                logger.warn(`Hardware encoder ${failedEncoder} failed before video startup; retrying with software encoding`);
+                return this.startSource(url, initial);
+            }
             throw error;
         }
     }

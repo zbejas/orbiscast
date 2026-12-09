@@ -575,6 +575,8 @@ export async function startStreaming(
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
             encoder: encoderSelection.encoder,
+            encoderKind: encoderSelection.kind,
+            fallbackEncoder: encoderSelection.fallbackEncoder,
             inputOptions: [
                 ...profileInputOptions(profile, 'iptv', channelEntry.url),
                 ...(options.inputOptions ?? []),
@@ -637,6 +639,8 @@ export async function startMediaStreaming(
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
             encoder: encoderSelection.encoder,
+            encoderKind: encoderSelection.kind,
+            fallbackEncoder: encoderSelection.fallbackEncoder,
             // On-demand media keeps the library's buffering. Low-latency
             // input flags force `low_delay` on sources that can contain
             // B-frames, and reading with `-re` leaves the demuxer without the
