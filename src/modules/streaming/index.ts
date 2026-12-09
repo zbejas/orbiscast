@@ -560,7 +560,7 @@ export async function startStreaming(
     await stopStreaming();
 
     const profile = settings.ffmpegProfile;
-    const encoderSelection = await selectVideoEncoder(profile, settings.disableTranscode ? 'software' : undefined);
+    const encoderSelection = await selectVideoEncoder(profile, settings.disableTranscode ? 'software' : undefined, undefined, settings.disableTranscode ? async () => false : undefined);
     logger.info(`Using ${encoderSelection.kind === 'software' ? `software (${encoderSelection.softwareCodec})` : encoderSelection.kind} encoder for IPTV playback${encoderSelection.fallbackSoftwareCodec ? `; software fallback: ${encoderSelection.fallbackSoftwareCodec}` : ''}`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
@@ -625,7 +625,7 @@ export async function startMediaStreaming(
     await stopStreaming();
 
     const mediaProfile = settings.ffmpegMediaProfile;
-    const encoderSelection = await selectVideoEncoder(mediaProfile, settings.disableTranscode ? 'software' : undefined);
+    const encoderSelection = await selectVideoEncoder(mediaProfile, settings.disableTranscode ? 'software' : undefined, undefined, settings.disableTranscode ? async () => false : undefined);
     logger.info(`Using ${encoderSelection.kind === 'software' ? `software (${encoderSelection.softwareCodec})` : encoderSelection.kind} encoder for on-demand playback${encoderSelection.fallbackSoftwareCodec ? `; software fallback: ${encoderSelection.fallbackSoftwareCodec}` : ''}`);
     const session = new PersistentStream(streamer);
     persistentStream = session;
