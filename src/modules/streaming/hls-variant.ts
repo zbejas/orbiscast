@@ -13,7 +13,10 @@ function parseHlsAttributes(value: string): Record<string, string> {
     const attributes: Record<string, string> = {};
     const pattern = /([A-Z0-9-]+)=("(?:[^"]*)"|[^,]*)/g;
     for (const match of value.matchAll(pattern)) {
-        attributes[match[1]] = match[2].replace(/^"|"$/g, '');
+        const key = match[1];
+        const raw = match[2];
+        if (!key || raw === undefined) continue;
+        attributes[key] = raw.replace(/^"|"$/g, '');
     }
     return attributes;
 }
@@ -34,7 +37,7 @@ export function selectHighestBandwidthHlsVariant(
     const variants: Array<{ attributes: Record<string, string>; uri: string }> = [];
 
     for (let index = 0; index < lines.length; index++) {
-        const line = lines[index].trim();
+        const line = (lines[index] ?? '').trim();
         if (line.startsWith('#EXT-X-MEDIA:')) {
             const attributes = parseHlsAttributes(line.slice('#EXT-X-MEDIA:'.length));
             if (attributes.TYPE === 'AUDIO' && attributes.URI && attributes['GROUP-ID']) {
@@ -47,7 +50,7 @@ export function selectHighestBandwidthHlsVariant(
         const attributes = parseHlsAttributes(line.slice('#EXT-X-STREAM-INF:'.length));
         let uri = '';
         for (let next = index + 1; next < lines.length; next++) {
-            const candidate = lines[next].trim();
+            const candidate = (lines[next] ?? '').trim();
             if (!candidate || candidate.startsWith('#')) continue;
             uri = candidate;
             index = next;
@@ -73,6 +76,7 @@ export function selectHighestBandwidthHlsVariant(
     );
 
     const selected = ranked[0];
+    if (!selected) return null;
     if (selected.bandwidth <= 0 && selected.width <= 0 && selected.height <= 0) return null;
 
     const audioGroup = selected.attributes.AUDIO;
