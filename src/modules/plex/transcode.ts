@@ -153,6 +153,8 @@ export interface BuildTranscodeUrlOptions {
     partIndex: number;
     quality: PlexQuality;
     subtitleStreamId: number | null;
+    /** Global Plex audio stream id; omitted to preserve the server's audio default. */
+    audioStreamId?: number | null;
     offsetSeconds: number;
     sessionId: string;
 }
@@ -213,6 +215,11 @@ export function buildTranscodeUrl(options: BuildTranscodeUrlOptions): string {
     } else {
         params.set('subtitles', 'none');
         params.set('subtitleStreamID', '0');
+    }
+
+    if (options.audioStreamId !== null && options.audioStreamId !== undefined) {
+        requireIndex(options.audioStreamId, 'audioStreamId');
+        params.set('audioStreamID', String(options.audioStreamId));
     }
 
     params.set('videoResolution', quality.videoResolution);

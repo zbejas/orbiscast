@@ -36,6 +36,7 @@ function detail(): MediaItemDetail {
         durationMs: 7_200_000,
         summary: null,
         mediaSourceId: 'source-1',
+        container: 'mkv',
         partId: null,
         showItemId: null,
         seasonItemId: null,
@@ -150,6 +151,7 @@ describe('Emby client', () => {
                 MediaSources: [
                     {
                         Id: 'source-1',
+                        Container: 'mkv',
                         RunTimeTicks: 72_000_000_000,
                         MediaStreams: [
                             { Index: 1, Type: 'Audio', Codec: 'aac' },
@@ -161,6 +163,7 @@ describe('Emby client', () => {
             'movies'
         );
         expect(full.mediaSourceId).toBe('source-1');
+        expect(full.container).toBe('mkv');
         expect(full.durationMs).toBe(7_200_000);
         expect(full.streams).toHaveLength(2);
     });
@@ -206,6 +209,7 @@ describe('Emby provider', () => {
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+        expect(url.searchParams.get('AudioStreamIndex')).toBe('1');
 
         const resumedDirect = await provider.preparePlayback({
             item: detail(),
@@ -215,9 +219,10 @@ describe('Emby provider', () => {
             sessionId: randomUUID(),
         });
         const resumedUrl = new URL(resumedDirect.url);
-        expect(resumedUrl.searchParams.get('Static')).toBe('true');
-        expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
-        expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
+        expect(resumedUrl.searchParams.has('Static')).toBe(false);
+        expect(resumedUrl.searchParams.get('AudioStreamIndex')).toBe('1');
+        expect(resumedUrl.searchParams.get('StartTimeTicks')).toBe('18000000000');
+        expect(resumedDirect.inputOptions).toEqual([]);
 
         const localDirect = await provider.preparePlayback({
             item: { ...detail(), mediaPath: process.execPath },
@@ -226,8 +231,11 @@ describe('Emby provider', () => {
             offsetSeconds: 321,
             sessionId: randomUUID(),
         });
-        expect(localDirect.url).toBe(process.execPath);
-        expect(localDirect.inputOptions).toEqual(['-ss', '321.000']);
+        expect(new URL(localDirect.url).pathname).toContain('/Videos/movie-1/stream.mkv');
+        expect(new URL(localDirect.url).searchParams.get('AudioStreamIndex')).toBe('1');
+        expect(new URL(localDirect.url).searchParams.get('AudioCodec')).toBe('copy');
+        expect(new URL(localDirect.url).searchParams.get('StartTimeTicks')).toBe('3210000000');
+        expect(localDirect.inputOptions).toEqual([]);
 
         const subtitleKeepsServerEncode = await provider.preparePlayback({
             item: { ...detail(), mediaPath: process.execPath },
@@ -246,10 +254,11 @@ describe('Emby provider', () => {
         });
         expect(direct.inputOptions).toEqual([]);
         const directUrl = new URL(direct.url);
-        expect(directUrl.pathname).toContain('/Videos/movie-1/stream');
-        expect(directUrl.searchParams.get('Static')).toBe('true');
-        expect(directUrl.searchParams.has('VideoCodec')).toBe(false);
-        expect(directUrl.searchParams.has('AudioCodec')).toBe(false);
+        expect(directUrl.pathname).toContain('/Videos/movie-1/stream.mkv');
+        expect(directUrl.searchParams.has('Static')).toBe(false);
+        expect(directUrl.searchParams.get('VideoCodec')).toBe('copy');
+        expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');
+        expect(directUrl.searchParams.get('AudioCodec')).toBe('copy');
 
         const fetchMock = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response('', { status: 204 }));
         vi.stubGlobal('fetch', fetchMock);
@@ -260,6 +269,19 @@ describe('Emby provider', () => {
         const stopHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
         expect(stopHeaders['X-Emby-Token']).toBe(TOKEN);
         expect(stopUrl).not.toContain(TOKEN);
+        await provider.shutdown();
+    });
+
+    it('preserves the server default when no English movie audio exists', async () => {
+        const provider = new EmbyProvider({ baseUrl: BASE, token: TOKEN, clientIdentifier: 'device-1' });
+        const noEnglish = { ...detail(), mediaPath: process.execPath,
+            streams: detail().streams.map(stream => stream.type === 'audio'
+                ? { ...stream, language: 'deu', default: true } : stream) };
+        const prepared = await provider.preparePlayback({ item: noEnglish, quality: '1080p-8',
+            subtitleStreamIndex: null, offsetSeconds: 0, sessionId: randomUUID() });
+        const url = new URL(prepared.url);
+        expect(url.pathname).toContain('/Videos/movie-1/stream');
+        expect(url.searchParams.has('AudioStreamIndex')).toBe(false);
         await provider.shutdown();
     });
 });

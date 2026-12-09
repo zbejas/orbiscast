@@ -1334,7 +1334,7 @@ export default function MediaPage() {
             : { kind: 'library' };
     });
     const skipViewReset = useRef(true);
-    const [queueOpen, setQueueOpen] = useState(false);
+    const [queueOpen, setQueueOpen] = useState(() => new URLSearchParams(window.location.search).get('queue') === 'open');
     const isWideMedia = useIsWideMedia();
     const [itemLimit, setItemLimit] = useState(INITIAL_MEDIA_ITEMS);
     const [prompt, setPrompt] = useState<PlayTarget | null>(null);

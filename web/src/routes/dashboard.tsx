@@ -460,7 +460,7 @@ function UpNextCard() {
                     ) : null}
                 </div>
                 <Link
-                    to="/media"
+                    to="/media?queue=open"
                     className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-medium text-blurple-text transition-colors duration-200 hover:bg-blurple/10 hover:text-[#a5acff]"
                 >
                     Open queue

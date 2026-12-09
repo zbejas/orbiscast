@@ -33,6 +33,7 @@ import {
     shutdownStreamer,
 } from '../streaming';
 import { ProgrammeEmbedProcessor } from '../embeds/programme';
+import { classifyPlaybackCategory } from './voice-routing';
 import { formatChannelLabel } from '../../utils/channels';
 import { StreamerOnboarding } from '../setup/onboarding';
 import { buildBotInviteUrl } from '../setup/invite';
@@ -70,7 +71,10 @@ function readEspnOdds(event: any): EspnOdds | null {
     if (competitors.length < 2) return null;
     const home = competitors.find((item: any) => item.homeAway === 'home') ?? competitors[0];
     const away = competitors.find((item: any) => item.homeAway === 'away') ?? competitors[1];
-    const odds = competition?.odds?.[0] ?? {};
+    const availableOdds = Array.isArray(competition?.odds) ? competition.odds : [];
+    const odds = availableOdds.find((entry: any) =>
+        entry?.pointSpread || entry?.overUnder !== undefined || entry?.moneyline
+    ) ?? availableOdds[0] ?? {};
     const pointSpread = odds.pointSpread ?? {};
     const homeSpread = pointSpread.home?.close?.line ?? pointSpread.home?.open?.line;
     const awaySpread = pointSpread.away?.close?.line ?? pointSpread.away?.open?.line;
@@ -96,11 +100,19 @@ function matchEspnEvent(events: unknown[], title: string): EspnOdds | null {
     const tokens = normalized.split(/\s+/).filter(token => token.length >= 3);
     const candidates = events.map((event: any) => {
         const competition = event?.competitions?.[0];
-        const names = (competition?.competitors ?? []).flatMap((item: any) => [
-            item.team?.displayName, item.team?.shortDisplayName, item.team?.abbreviation
-        ]).filter(Boolean).map((value: string) => String(value).toLowerCase());
-        const matched = names.filter((name: string) => normalized.includes(name) || name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word)));
-        return { event, score: matched.length };
+        const competitors = competition?.competitors ?? [];
+        const matchedTeams = competitors.filter((competitor: any) => {
+            const names = [
+                competitor.team?.displayName,
+                competitor.team?.shortDisplayName,
+                competitor.team?.abbreviation,
+            ].filter(Boolean).map((value: string) => String(value).toLowerCase());
+            return names.some((name: string) =>
+                normalized.includes(name) ||
+                name.split(/\s+/).some((word: string) => word.length >= 3 && tokens.includes(word))
+            );
+        });
+        return { event, score: matchedTeams.length };
     }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
     return candidates[0] ? readEspnOdds(candidates[0].event) : null;
 }
@@ -367,11 +379,11 @@ export class DiscordService {
      * Resolves a configured voice destination for an IPTV programme category.
      * Invalid or stale assignments are never used.
      */
-    resolveVoiceChannel(guildId: string, categoryText: string): string | null {
+    resolveVoiceChannel(guildId: string, categoryText: string, titleText = ''): string | null {
         const guild = this.getStatus().guilds.find(item => item.id === guildId);
         if (!guild) return null;
         const routes = getGuildSettings(this.db, guildId).voiceRoutes;
-        const category = classifyPlaybackCategory(categoryText, null);
+        const category = classifyPlaybackCategory(categoryText, titleText);
         const sportCategories = new Set(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'WNBA', 'NHL', 'MLB', 'EPL', 'ATP', 'WTA', 'Tennis', 'Other Sports']);
         const selected = routes[category] ??
             (sportCategories.has(category) ? routes['Other Sports'] : undefined) ??
@@ -1098,14 +1110,12 @@ export class DiscordService {
                 }
                 const sport = resolveEspnSport(category, channelRow?.name ?? '', matchupTitle);
                 if (sport) {
-                    const odds = await fetchEspnOdds(sport, matchupTitle);
-                    if (odds) {
-                        lines.push('', '**Sportsbook Lines (ESPN):**');
-                        if (odds.spread) lines.push(`**ATS:** ${odds.spread}`);
-                        if (odds.total) lines.push(`**Total:** ${odds.total}`);
-                        if (odds.moneyline) lines.push(`**ML:** ${odds.moneyline}`);
-                        lines.push(`**Odds source:** ${odds.source}`);
-                    }
+                    const odds = await fetchEspnOdds(sport, `${channelRow?.name ?? ''} ${matchupTitle}`);
+                    lines.push('', '**Game lines:**');
+                    lines.push(`**ATS / Spread:** ${odds?.spread || 'Not available'}`);
+                    lines.push(`**Total / O-U:** ${odds?.total || 'Not available'}`);
+                    lines.push(`**Moneyline:** ${odds?.moneyline || 'Not available'}`);
+                    lines.push(`**Odds source:** ${odds?.source ?? 'No matching game odds returned'}`);
                 }
             }
 
@@ -1127,25 +1137,6 @@ export class DiscordService {
     private emit(): void {
         this.events.emit('discord', this.getStatus());
     }
-}
-
-function classifyPlaybackCategory(group: string | null, title: string | null): string {
-    const value = `${group ?? ''} ${title ?? ''}`.toLowerCase();
-    const categories: Array<[RegExp, string]> = [
-        [/\\bncaaf\\b|\\bcollege football\\b/, 'NCAAF'],
-        [/\\bncaab\\b|\\bcollege basketball\\b/, 'NCAAB'],
-        [/\\bwnba\\b/, 'WNBA'],
-        [/\\batp\\b/, 'ATP'],
-        [/\\bwta\\b/, 'WTA'],
-        [/\\bnfl\\b|american football/, 'NFL'],
-        [/\\bnba\\b|basketball/, 'NBA'],
-        [/\\bnhl\\b|hockey/, 'NHL'],
-        [/\\bmlb\\b|baseball/, 'MLB'],
-        [/\\bepl\\b|premier league|soccer|football league/, 'EPL'],
-        [/\\btennis\\b/, 'Tennis'],
-        [/\\bgolf\\b|\\bcricket\\b|\\brugby\\b|\\bmma\\b|\\bmotorsport\\b/, 'Other Sports'],
-    ];
-    return categories.find(([pattern]) => pattern.test(value))?.[1] ?? 'Live Stream';
 }
 
 async function fetchDiscordIdentity(token: string, bot: boolean): Promise<{ id: string; tag: string }> {

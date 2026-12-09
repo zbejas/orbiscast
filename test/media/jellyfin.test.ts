@@ -204,6 +204,7 @@ describe('Jellyfin provider', () => {
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+        expect(url.searchParams.get('AudioStreamIndex')).toBe('1');
 
         const resumedDirect = await provider.preparePlayback({
             item: detail(),
@@ -214,6 +215,7 @@ describe('Jellyfin provider', () => {
         });
         const resumedUrl = new URL(resumedDirect.url);
         expect(resumedUrl.searchParams.get('Static')).toBe('true');
+        expect(resumedUrl.searchParams.get('AudioStreamIndex')).toBe('1');
         expect(resumedUrl.searchParams.has('StartTimeTicks')).toBe(false);
         expect(resumedDirect.inputOptions).toEqual(['-ss', '1800.000']);
 
@@ -224,7 +226,8 @@ describe('Jellyfin provider', () => {
             offsetSeconds: 321,
             sessionId: randomUUID(),
         });
-        expect(localDirect.url).toBe(process.execPath);
+        expect(new URL(localDirect.url).pathname).toContain('/Videos/movie-1/stream');
+        expect(new URL(localDirect.url).searchParams.get('AudioStreamIndex')).toBe('1');
         expect(localDirect.inputOptions).toEqual(['-ss', '321.000']);
 
         const subtitleKeepsServerEncode = await provider.preparePlayback({
@@ -256,6 +259,19 @@ describe('Jellyfin provider', () => {
         expect(stopUrl).toContain('/Videos/ActiveEncodings');
         expect(stopUrl).toContain('playSessionId=');
         expect(stopUrl).not.toContain(TOKEN);
+        await provider.shutdown();
+    });
+
+    it('preserves the server default when no English movie audio exists', async () => {
+        const provider = new JellyfinProvider({ baseUrl: BASE, token: TOKEN, clientIdentifier: 'device-1' });
+        const noEnglish = { ...detail(), mediaPath: process.execPath,
+            streams: detail().streams.map(stream => stream.type === 'audio'
+                ? { ...stream, language: 'deu', default: true } : stream) };
+        const prepared = await provider.preparePlayback({ item: noEnglish, quality: '1080p-8',
+            subtitleStreamIndex: null, offsetSeconds: 0, sessionId: randomUUID() });
+        const url = new URL(prepared.url);
+        expect(url.pathname).toContain('/Videos/movie-1/stream');
+        expect(url.searchParams.has('AudioStreamIndex')).toBe(false);
         await provider.shutdown();
     });
 });

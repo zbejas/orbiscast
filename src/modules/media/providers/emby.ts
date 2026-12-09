@@ -10,6 +10,7 @@ import {
 import type { EmbyRawItem } from '../../emby/types';
 import { AuthProxy } from '../auth-proxy';
 import { MEDIA_QUALITY_PRESETS } from '../quality';
+import { selectEnglishAudioStream } from '../audio-selection';
 import type {
     MediaItem,
     MediaItemDetail,
@@ -20,6 +21,15 @@ import type {
     PreparePlaybackInput,
 } from '../types';
 
+/** Emby requires an explicit output container for stream-copy remux URLs. */
+function embyStreamContainer(container: string | null | undefined): string {
+    const raw = (container ?? '').trim().toLowerCase();
+    const normalized = raw.startsWith('.') ? raw.slice(1) : raw;
+    const aliases: Record<string, string> = { matroska: 'mkv', mpegts: 'ts', mpeg: 'mpeg', mpeg2ts: 'm2ts', quicktime: 'mov' };
+    const candidate = aliases[normalized] ?? normalized;
+    const supported = new Set(['mp4', 'mkv', 'asf', 'ogv', 'ts', 'webm', 'wmv', 'm4v', 'mpeg', 'avi', 'm2ts', 'mov']);
+    return supported.has(candidate) ? candidate : 'mkv';
+}
 export interface EmbyProviderOptions {
     baseUrl: string;
     token: string;
@@ -111,7 +121,11 @@ export class EmbyProvider implements MediaProvider {
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const quality = MEDIA_QUALITY_PRESETS[input.quality];
         const hasBurnedSubtitle = input.subtitleStreamIndex !== null && input.subtitleStreamIndex !== undefined;
-        const localPath = !hasBurnedSubtitle ? readableLocalMediaPath(input.item.mediaPath) : null;
+        const englishAudio = input.item.type === 'movie' ? selectEnglishAudioStream(input.item.streams) : null;
+        // Movies go through Emby so local Direct Play cannot bypass audio selection.
+        const localPath = !hasBurnedSubtitle && input.item.type !== 'movie'
+            ? readableLocalMediaPath(input.item.mediaPath)
+            : null;
         if (localPath) {
             const inputOptions = input.offsetSeconds > 0
                 ? ['-ss', input.offsetSeconds.toFixed(3)]
@@ -122,11 +136,22 @@ export class EmbyProvider implements MediaProvider {
         const url = new URL(
             hasBurnedSubtitle
                 ? `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`
-                : `Videos/${encodeURIComponent(input.item.itemId)}/stream`,
+                : `Videos/${encodeURIComponent(input.item.itemId)}/${englishAudio ? 'stream.' + embyStreamContainer(input.item.container) : 'stream'}`,
             proxyBase.endsWith('/') ? proxyBase : `${proxyBase}/`
         );
         const params = url.searchParams;
         params.set('MediaSourceId', input.item.mediaSourceId ?? input.item.itemId);
+        if (englishAudio?.index !== null && englishAudio?.index !== undefined) {
+            params.set('AudioStreamIndex', String(englishAudio.index));
+            // Static=true serves the untouched source and cannot switch tracks.
+            // Ask Emby to remux the selected English audio while stream-copying
+            // both codecs, avoiding a needless encode of the movie. The explicit
+            // stream.<container> route gives Emby's remuxer a concrete output muxer.
+            params.set('VideoCodec', 'copy');
+            params.set('AudioCodec', 'copy');
+            params.set('AllowVideoStreamCopy', 'true');
+            params.set('AllowAudioStreamCopy', 'true');
+        }
         params.set('PlaySessionId', input.sessionId);
         params.set('DeviceId', this.options.clientIdentifier);
         if (hasBurnedSubtitle) {
@@ -147,16 +172,20 @@ export class EmbyProvider implements MediaProvider {
         } else {
             // Direct stream the original container. Discord's own output stage
             // performs any codec conversion it actually needs.
-            params.set('Static', 'true');
+            if (englishAudio?.index === null || englishAudio?.index === undefined) {
+                params.set('Static', 'true');
+            }
         }
         const inputOptions: string[] = [];
         if (input.offsetSeconds > 0) {
             if (hasBurnedSubtitle) {
                 // HLS transcoding honors StartTimeTicks server-side.
                 params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
+            } else if (englishAudio?.index !== null && englishAudio?.index !== undefined) {
+                // Emby manages seeking for the selected-track stream-copy path.
+                params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
             } else {
                 // Static=true serves the original file; it ignores StartTimeTicks.
-                // Let FFmpeg seek the static source using the saved media timestamp.
                 inputOptions.push('-ss', input.offsetSeconds.toFixed(3));
             }
         }
