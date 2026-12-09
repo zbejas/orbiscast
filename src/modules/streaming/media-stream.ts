@@ -19,6 +19,17 @@ interface MediaSender {
     sendAudioFrame(frame: Buffer, frametime: number): void;
 }
 
+export interface MediaStreamMetrics {
+    track: 'video' | 'audio';
+    framesSent: number;
+    sendTimeMs: number;
+    maxSendTimeMs: number;
+    pacedFrames: number;
+    lateFrames: number;
+    latenessMs: number;
+    maxLatenessMs: number;
+}
+
 export abstract class BaseMediaStream extends Writable {
     private ptsValue?: number;
     private startTime?: number;
@@ -28,9 +39,40 @@ export abstract class BaseMediaStream extends Writable {
     private idleWaiters: Array<() => void> = [];
     private pausedWaiters: Array<() => void> = [];
     private paused = false;
+    private framesSent = 0;
+    private sendTimeMs = 0;
+    private maxSendTimeMs = 0;
+    private pacedFrames = 0;
+    private lateFrames = 0;
+    private latenessMs = 0;
+    private maxLatenessMs = 0;
 
-    constructor() {
+    constructor(private readonly track: 'video' | 'audio') {
         super({ objectMode: true, highWaterMark: 0 });
+    }
+
+    /** Returns delivery and pacing counters, optionally starting a fresh window. */
+    getMetrics(reset = false): MediaStreamMetrics {
+        const metrics: MediaStreamMetrics = {
+            track: this.track,
+            framesSent: this.framesSent,
+            sendTimeMs: this.sendTimeMs,
+            maxSendTimeMs: this.maxSendTimeMs,
+            pacedFrames: this.pacedFrames,
+            lateFrames: this.lateFrames,
+            latenessMs: this.latenessMs,
+            maxLatenessMs: this.maxLatenessMs,
+        };
+        if (reset) {
+            this.framesSent = 0;
+            this.sendTimeMs = 0;
+            this.maxSendTimeMs = 0;
+            this.pacedFrames = 0;
+            this.lateFrames = 0;
+            this.latenessMs = 0;
+            this.maxLatenessMs = 0;
+        }
+        return metrics;
     }
 
     get pts(): number | undefined {
@@ -144,6 +186,10 @@ export abstract class BaseMediaStream extends Writable {
             await this.sendFrame(Buffer.from(data), frametime);
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
+            const sendDuration = sendEnd - sendStart;
+            this.framesSent++;
+            this.sendTimeMs += sendDuration;
+            this.maxSendTimeMs = Math.max(this.maxSendTimeMs, sendDuration);
 
             this.ptsValue = framePts;
             this.emit('pts', this.ptsValue);
@@ -155,7 +201,15 @@ export abstract class BaseMediaStream extends Writable {
 
             // Never sleep to catch up. A late frame is sent immediately; only
             // frames that are ahead of their media-clock deadline are paced.
-            if (delay > 0) await sleep(delay);
+            if (delay > 0) {
+                this.pacedFrames++;
+                await sleep(delay);
+            } else {
+                const lateness = -delay;
+                this.lateFrames++;
+                this.latenessMs += lateness;
+                this.maxLatenessMs = Math.max(this.maxLatenessMs, lateness);
+            }
         } finally {
             frame.free();
         }
@@ -168,7 +222,7 @@ export abstract class BaseMediaStream extends Writable {
 
 export class VideoStream extends BaseMediaStream {
     constructor(private readonly connection: MediaSender) {
-        super();
+        super('video');
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {
@@ -178,7 +232,7 @@ export class VideoStream extends BaseMediaStream {
 
 export class AudioStream extends BaseMediaStream {
     constructor(private readonly connection: MediaSender) {
-        super();
+        super('audio');
     }
 
     protected override async sendFrame(frame: Buffer, frametime: number): Promise<void> {

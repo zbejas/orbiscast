@@ -72,6 +72,7 @@ export class PersistentStream {
     private paused = false;
     private recoveryAttempts = 0;
     private queue: Promise<void> = Promise.resolve();
+    private metricsInterval: ReturnType<typeof setInterval> | null = null;
 
     constructor(private readonly streamer: Streamer) {}
 
@@ -334,6 +335,7 @@ export class PersistentStream {
             if (source.audio && this.audioStream) {
                 source.audio.pipe(this.audioStream, { end: false });
             }
+            this.startMetricsReporting();
         } catch (error) {
             abort.abort();
             try {
@@ -418,7 +420,30 @@ export class PersistentStream {
         }
     }
 
+    private startMetricsReporting(): void {
+        if (this.metricsInterval) return;
+        this.metricsInterval = setInterval(() => {
+            for (const stream of [this.videoStream, this.audioStream]) {
+                if (!stream) continue;
+                const metrics = stream.getMetrics(true);
+                if (metrics.framesSent === 0) continue;
+                const averageSendMs = metrics.sendTimeMs / metrics.framesSent;
+                logger.info(
+                    `Discord ${metrics.track} delivery: ${metrics.framesSent} frames, ` +
+                    `send avg/max ${averageSendMs.toFixed(2)}/${metrics.maxSendTimeMs.toFixed(2)}ms, ` +
+                    `paced ${metrics.pacedFrames}, late ${metrics.lateFrames}, ` +
+                    `late total/max ${metrics.latenessMs.toFixed(1)}/${metrics.maxLatenessMs.toFixed(1)}ms`
+                );
+            }
+        }, 30_000);
+        this.metricsInterval.unref();
+    }
+
     private cleanupConnection(): void {
+        if (this.metricsInterval) {
+            clearInterval(this.metricsInterval);
+            this.metricsInterval = null;
+        }
         const connection = this.connection;
         this.connection = null;
         this.options = null;
