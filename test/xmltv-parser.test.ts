@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { gzipSync } from 'node:zlib';
 import { extractXMLTVData } from '../src/modules/iptv/parsers/xmltv-parser';
 
 const SAMPLE_XMLTV = `<?xml version="1.0" encoding="UTF-8"?>
@@ -84,6 +85,15 @@ describe('extractXMLTVData', () => {
         expect(parsed.channels[0]?.tvg_name).toBe('Stream & News');
         expect(parsed.programmes[0]?.title).toBe('Live & Special');
         expect(parsed.programmes[0]?.description).toBe('News & weather');
+    });
+
+    it('streams gzip-compressed XMLTV without expanding the whole file in memory', async () => {
+        const compressedPath = join(workDir, 'guide.xml.gz');
+        await writeFile(compressedPath, gzipSync(Buffer.from(SAMPLE_XMLTV, 'utf8')));
+        const parsed = await extractXMLTVData(compressedPath);
+        expect(parsed.channels).toHaveLength(2);
+        expect(parsed.programmes).toHaveLength(2);
+        expect(parsed.programmes.find(programme => programme.channel === 'cnn')?.title).toBe('The Movie');
     });
 
     it('returns empty output for invalid XMLTV', async () => {

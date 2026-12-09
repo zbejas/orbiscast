@@ -1,4 +1,5 @@
 import { createReadStream, promises as fs } from 'fs';
+import { createGunzip } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { getLogger } from '../../../utils/logger';
@@ -115,7 +116,23 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
             input.once('error', reject);
             parser.once('error', reject);
             parser.once('end', resolve);
-            input.pipe(parser as unknown as NodeJS.WritableStream);
+            void (async () => {
+                const handle = await fs.open(filePath, 'r');
+                const signature = Buffer.alloc(2);
+                try {
+                    const { bytesRead } = await handle.read(signature, 0, 2, 0);
+                    const isGzip = bytesRead === 2 && signature[0] === 0x1f && signature[1] === 0x8b;
+                    if (isGzip) {
+                        const gunzip = createGunzip();
+                        gunzip.once('error', reject);
+                        input.pipe(gunzip).pipe(parser as unknown as NodeJS.WritableStream);
+                    } else {
+                        input.pipe(parser as unknown as NodeJS.WritableStream);
+                    }
+                } finally {
+                    await handle.close();
+                }
+            })().catch(reject);
         });
     } catch (error) {
         logger.error(`XMLTV streaming parse failed: ${error}`);
