@@ -913,7 +913,11 @@ export class DiscordService {
             this.lastAnnouncedPlaybackKey = null;
             return;
         }
-        const key = `${state.mode}:${state.guildId ?? ''}:${state.startedAt ?? ''}:${state.queueItemId ?? state.title ?? ''}`;
+        // IPTV reconnects can refresh startedAt without creating a new channel session.
+        // Use the selected channel as the session identity; stopping playback resets the guard.
+        const key = state.mode === 'iptv'
+            ? `iptv:${state.guildId ?? ''}:channel:${state.iptvChannelId ?? state.title ?? ''}`
+            : `media:${state.guildId ?? ''}:${state.startedAt ?? ''}:${state.queueItemId ?? state.title ?? ''}`;
         if (key === this.lastAnnouncedPlaybackKey || this.pendingPlaybackAnnouncements.has(key)) {
             return;
         }
@@ -961,11 +965,9 @@ export class DiscordService {
                 }
             }
 
-            if (!recentActiveAnnouncement && active.guildId === guild.id &&
-                (active.mode === 'iptv' || active.mode === 'media')) {
-                const refreshKey = `refresh:${active.guildId}:${active.startedAt ?? Date.now()}:${Math.floor(Date.now() / (8 * 60 * 60 * 1000))}`;
-                await this.announcePlaybackStart(active, refreshKey);
-            }
+            // Maintenance only prunes expired announcements. Playback-start events
+            // are the sole owner of new announcements; this timer must never ping.
+            void recentActiveAnnouncement;
         }
     }
 
@@ -1109,6 +1111,8 @@ export class DiscordService {
                 }
             }
 
+            // Hidden marker lets maintenance identify OrbisCast announcements.
+            lines.push('', '||orbiscast-playback-start||');
             await channel.send({
                 content: lines.join('\n'),
                 allowedMentions: { parse: ['everyone'] },
