@@ -52,6 +52,7 @@ export function applyLibraryFixes(): Promise<void> {
             }
 
             guardVideoFrames(requireFromProject, distDir);
+            patchAudioVideoPacing(requireFromProject, distDir);
 
             let buggy = false;
             try {
@@ -76,6 +77,101 @@ export function applyLibraryFixes(): Promise<void> {
         }
     })();
     return fixesPromise;
+}
+
+
+/**
+ * Fixes the library's zero-sleep synchronization bypass. When video encoding
+ * consumes its frame budget, the library skips its audio-sync check entirely;
+ * a video stream that is ahead can therefore keep sending frames while audio
+ * is still behind. Keep the existing pacing clock, but always check the
+ * linked audio PTS before releasing an ahead-of-audio video frame.
+ */
+function patchAudioVideoPacing(requireFromProject: NodeRequire, distDir: string): void {
+    try {
+        const media = requireFromProject(join(distDir, 'media', 'BaseMediaStream.js')) as any;
+        const proto = media.BaseMediaStream?.prototype;
+        if (!proto || typeof proto._write !== 'function' || proto._write.__orbiscastAvSyncPatched) {
+            return;
+        }
+
+        const patched = function (
+            this: any,
+            frame: any,
+            _encoding: BufferEncoding,
+            callback: (error?: Error | null) => void
+        ) {
+            void (async () => {
+                const { data, pts, duration, timeBase } = frame;
+                if (!data) return;
+
+                const frametime = (Number(duration) / timeBase.den) * timeBase.num * 1000;
+                const sendStart = performance.now();
+                await this._sendFrame(Buffer.from(data), frametime);
+                const sendEnd = performance.now();
+
+                this._pts = (Number(pts) / timeBase.den) * timeBase.num * 1000;
+                this.emit('pts', this._pts);
+
+                this._startTime ??= sendStart;
+                this._startPts ??= this._pts;
+                const sleep = Math.max(
+                    0,
+                    this._pts - this._startPts + frametime - (sendEnd - this._startTime)
+                );
+
+                if (this._noSleep) return;
+
+                const other = this._syncStream;
+                if (this._sync && other && other.writableEnded === false && other.pts !== undefined) {
+                    const tolerance = Math.max(0, Number(this._syncTolerance) || 0);
+                    const delta = this._pts - other.pts;
+
+                    if (delta < -tolerance) {
+                        // This stream is behind; re-anchor rather than compounding drift.
+                        this._startTime = undefined;
+                        this._startPts = undefined;
+                        return;
+                    }
+
+                    if (delta > tolerance) {
+                        // A multi-second gap is a discontinuity, not something
+                        // that should freeze the stream while waiting.
+                        if (delta <= 3000) {
+                            const deadline = performance.now() + delta;
+                            while (
+                                this._sync &&
+                                other.writableEnded === false &&
+                                other.pts !== undefined &&
+                                this._pts - other.pts > tolerance &&
+                                performance.now() < deadline
+                            ) {
+                                await new Promise(resolve => setTimeout(resolve, 5));
+                            }
+                        }
+                        this._startTime = undefined;
+                        this._startPts = undefined;
+                        return;
+                    }
+                }
+
+                // Crucially, the sync check above also runs when sleep === 0.
+                if (sleep > 0) {
+                    await new Promise(resolve => setTimeout(resolve, sleep));
+                }
+            })().then(
+                () => callback(null),
+                error => callback(error instanceof Error ? error : new Error(String(error)))
+            ).finally(() => {
+                frame.free();
+            });
+        };
+        (patched as any).__orbiscastAvSyncPatched = true;
+        proto._write = patched;
+        logger.info('Applied IPTV audio/video pacing correction');
+    } catch (error) {
+        logger.warn(`Could not patch discord-video-stream audio/video pacing: ${error}`);
+    }
 }
 
 /**
