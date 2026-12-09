@@ -114,19 +114,24 @@ describe('Discord encoder presets', () => {
         expect(profileEncoderPreset('quality')).toBe('medium');
     });
 
-    it('does not apply IPTV reconnect behavior to on-demand or non-HTTP sources', () => {
-        expect(profileInputOptions('iptv-resilience', 'media', 'https://media.example/movie.mp4')).toEqual([]);
-        expect(profileInputOptions('smooth', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+    it('applies decode resilience to on-demand media and reconnects only HTTP sources', () => {
+        const mediaHttp = profileInputOptions('iptv-resilience', 'media', 'https://media.example/movie.mp4');
+        expect(mediaHttp).toContain('+discardcorrupt');
+        expect(mediaHttp).toContain('-max_error_rate');
+        expect(mediaHttp).toContain('-reconnect');
+        expect(profileInputOptions('smooth', 'media', '/media/movie.mp4')).not.toContain('-reconnect');
         expect(profileInputOptions('iptv-resilience', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
     });
-
     it('uses reconnect options only for HTTP IPTV sources', () => {
         expect(profileInputOptions('smooth', 'iptv', 'https://provider.example/live')).toContain('-reconnect');
         expect(profileInputOptions('smooth', 'iptv', 'udp://239.0.0.1:1234')).not.toContain('-reconnect');
     });
 
-    it('does not force IPTV decoder latency flags onto on-demand media', () => {
-        expect(profileInputOptions('low-latency', 'iptv', 'https://provider.example/live')).toContain('nobuffer');
-        expect(profileInputOptions('low-latency', 'media', 'https://media.example/movie.mp4')).toEqual([]);
+    it('keeps aggressive low-buffer flags IPTV-specific while reconnecting HTTP media', () => {
+        expect(profileInputOptions('low-latency', 'iptv', 'https://provider.example/live')).toContain('+nobuffer+discardcorrupt');
+        const media = profileInputOptions('low-latency', 'media', 'https://media.example/movie.mp4');
+        expect(media.some(option => option.includes('nobuffer'))).toBe(false);
+        expect(media).toContain('-reconnect');
+        expect(media).toContain('+discardcorrupt');
     });
 });
