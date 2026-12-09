@@ -197,7 +197,7 @@ export function GuidePanel() {
         if (isToday) return 'Today';
         if (day === shiftDateKey(todayKey, 1)) return 'Tomorrow';
         if (day === shiftDateKey(todayKey, -1)) return 'Yesterday';
-        return formatDay(dayStart);
+        return formatDay(dayStart, GUIDE_TIME_ZONE);
     })();
 
     const changeDay = (offset: number) => {
@@ -221,7 +221,7 @@ export function GuidePanel() {
                         </button>
                         <div className="min-w-[8.5rem] px-1 text-center">
                             <p className="text-sm font-medium leading-5 text-text">{dayLabel}</p>
-                            <p className="text-[11px] leading-4 text-text-muted">{formatDay(dayStart)}</p>
+                            <p className="text-[11px] leading-4 text-text-muted">{formatDay(dayStart, GUIDE_TIME_ZONE)}</p>
                         </div>
                         <button
                             type="button"
