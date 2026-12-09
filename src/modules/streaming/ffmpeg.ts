@@ -22,6 +22,9 @@ export const AUDIO_SYNC_OPTIONS = ['-af', 'aresample=async=1000:first_pts=0'];
  * aligned with that recovery cadence rather than lengthening keyframe spacing.
  */
 export const KEYFRAME_INTERVAL_SECONDS = 1;
+
+/** Discord's SPS rewrite advertises zero frame reordering; encoders must match. */
+export const REALTIME_VIDEO_OPTIONS = ['-bf', '0'];
 export const KEYFRAME_OPTIONS = [
     '-force_key_frames',
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,

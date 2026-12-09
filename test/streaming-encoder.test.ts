@@ -32,6 +32,7 @@ describe('automatic video encoder selection', () => {
         const selection = await selectVideoEncoder('quality', 'software', probe);
         expect(selection.kind).toBe('software');
         expect(selection.encoder(5000, 7500).H264?.options).toContain('-preset medium');
+        expect(selection.encoder(5000, 7500).H264?.options).toContain('-tune zerolatency');
         expect(probe).not.toHaveBeenCalled();
     });
 

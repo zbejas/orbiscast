@@ -58,7 +58,10 @@ export async function selectVideoEncoder(
     const preset = profileEncoderPreset(profile);
     return {
         kind: 'software',
-        encoder: Encoders.software({ x264: { preset }, x265: { preset } }),
+        encoder: Encoders.software({
+            x264: { preset, tune: 'zerolatency' },
+            x265: { preset, tune: 'zerolatency' },
+        }),
     };
 }
 
