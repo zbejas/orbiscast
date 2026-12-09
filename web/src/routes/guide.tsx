@@ -101,7 +101,7 @@ export function GuidePanel() {
     const [targetVoiceChannelId, setTargetVoiceChannelId] = useState('auto');
     const [search, setSearch] = useState('');
     const [selectedGroup, setSelectedGroup] = useState('all');
-    const [viewMode, setViewMode] = useState<'now' | 'timeline'>('now');
+    const [viewMode, setViewMode] = useState<'now' | 'timeline'>('timeline');
     const discord = useDiscordStatus();
     const startPlayback = useStartIptvPlayback();
     const availableGuilds = discord.data?.guilds.filter((guild) => guild.voiceChannels.length > 0) ?? [];
@@ -117,7 +117,7 @@ export function GuidePanel() {
     const nowRatio = clamp((now - dayStart) / (dayEnd - dayStart), 0, 1);
 
     useEffect(() => {
-        if (!guide.data || !isToday) return;
+        if (!guide.data || !isToday || viewMode !== 'timeline') return;
         const frame = window.requestAnimationFrame(() => {
             const viewport = epgScrollRef.current;
             const scroller = viewport?.firstElementChild as HTMLElement | null;
@@ -128,7 +128,7 @@ export function GuidePanel() {
             viewport.scrollTo({ left: Math.max(0, currentOffset - viewport.clientWidth * 0.35), behavior: 'auto' });
         });
         return () => window.cancelAnimationFrame(frame);
-    }, [day, dayStart, dayEnd, guide.data, isToday]);
+    }, [day, dayStart, dayEnd, guide.data, isToday, viewMode]);
 
     const programmesByChannel = useMemo(() => {
         const map = new Map<string, ProgrammeDto[]>();
@@ -471,7 +471,7 @@ export function GuidePanel() {
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div className="relative h-[4.75rem]">
+                                                <div className="relative h-[7.5rem]">
                                                     <div className="pointer-events-none absolute inset-0 grid grid-cols-[repeat(24,minmax(0,1fr))]">
                                                         {HOURS.map((hour) => (
                                                             <div
@@ -512,16 +512,31 @@ export function GuidePanel() {
                                                                     width: `calc(${width}% - 2px)`,
                                                                 }}
                                                             >
-                                                                <span className="flex min-w-0 items-center gap-1.5">
-                                                                    {active ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-live" aria-hidden="true" /> : null}
-                                                                    <span className="block truncate font-semibold">{readableProgrammeTitle(programme.title)}</span>
-                                                                </span>
-                                                                <span className="mt-1 block truncate font-mono text-[10px] tabular-nums text-text-muted">
-                                                                    {guideTimeRange(programme.start, programme.stop)}
-                                                                </span>
-                                                                {programme.category && !short ? (
-                                                                    <span className="mt-0.5 block truncate text-[10px] text-text-faint">{programme.category}</span>
+                                                                {programme.image || programme.icon ? (
+                                                                    <>
+                                                                        <img
+                                                                            src={programme.image || programme.icon || undefined}
+                                                                            alt=""
+                                                                            loading="lazy"
+                                                                            decoding="async"
+                                                                            className="oc-epg-artwork"
+                                                                            onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                                                                        />
+                                                                        <span className="oc-epg-artwork-shade" aria-hidden="true" />
+                                                                    </>
                                                                 ) : null}
+                                                                <span className="oc-epg-programme-content">
+                                                                    <span className="flex min-w-0 items-start gap-1.5">
+                                                                        {active ? <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-live" aria-hidden="true" /> : null}
+                                                                        <span className="oc-epg-programme-title">{readableProgrammeTitle(programme.title)}</span>
+                                                                    </span>
+                                                                    <span className="mt-1.5 block truncate font-mono text-[10px] tabular-nums text-white/80">
+                                                                        {guideTimeRange(programme.start, programme.stop)}
+                                                                    </span>
+                                                                    {programme.category ? (
+                                                                        <span className="mt-1 block truncate text-[10px] text-white/70">{programme.category}</span>
+                                                                    ) : null}
+                                                                </span>
                                                             </button>
                                                         );
                                                     })}
