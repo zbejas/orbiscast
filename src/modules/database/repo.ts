@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { Worker } from 'node:worker_threads';
 import type { Db } from './client';
 import {
     channels,
@@ -900,7 +901,7 @@ export async function replaceSourceProgrammes(db: Db, sourceId: number, input: P
 
     // A TEMP table is connection-local and requires no persistent migration.
     // The existing guide remains queryable while replacement rows are staged.
-    db.run(sql.raw(`CREATE TEMP TABLE IF NOT EXISTS programme_refresh_stage (
+    db.run(sql.raw(`CREATE TABLE IF NOT EXISTS programme_refresh_stage (
         source_id INTEGER NOT NULL,
         channel_tvg_id TEXT NOT NULL,
         start TEXT NOT NULL,
@@ -955,21 +956,92 @@ export async function replaceSourceProgrammes(db: Db, sourceId: number, input: P
         await new Promise<void>(resolve => setImmediate(resolve));
     }
 
-    db.transaction(tx => {
-        tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
-        tx.run(sql`INSERT INTO programmes (
-            source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-            title, description, category, subtitle, episode_num, season, episode,
-            icon, image, date, previously_shown, created_at
-        )
-        SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-            title, description, category, subtitle, episode_num, season, episode,
-            icon, image, date, previously_shown, created_at
-        FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
-        tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
-    });
+    await commitProgrammeStageOffThread(db, sourceId);
 
     return input.length;
+}
+
+/**
+ * Performs the final guide swap away from the main event loop. SQLite keeps
+ * the replacement atomic, while Discord voice and playback timers continue
+ * running on the application thread.
+ */
+async function commitProgrammeStageOffThread(db: Db, sourceId: number): Promise<void> {
+    const databasePath = (db as unknown as { $client?: { name?: string } }).$client?.name;
+    const swap = () => {
+        db.transaction(tx => {
+            tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
+            tx.run(sql`INSERT INTO programmes (
+                source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                title, description, category, subtitle, episode_num, season, episode,
+                icon, image, date, previously_shown, created_at
+            )
+            SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                title, description, category, subtitle, episode_num, season, episode,
+                icon, image, date, previously_shown, created_at
+            FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
+            tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
+        });
+    };
+
+    // In-memory databases cannot be reopened by a worker; retain the same
+    // atomic operation for isolated tests and temporary in-memory clients.
+    if (!databasePath || databasePath === ':memory:') {
+        swap();
+        return;
+    }
+
+    const workerSource = `
+        const { parentPort, workerData } = require('node:worker_threads');
+        const Database = require('better-sqlite3');
+        const sqlite = new Database(workerData.path);
+        sqlite.pragma('busy_timeout = 30000');
+        try {
+            const commit = sqlite.transaction(sourceId => {
+                sqlite.prepare('DELETE FROM programmes WHERE source_id = ?').run(sourceId);
+                sqlite.prepare(`INSERT INTO programmes (
+                    source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                    title, description, category, subtitle, episode_num, season, episode,
+                    icon, image, date, previously_shown, created_at
+                )
+                SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                    title, description, category, subtitle, episode_num, season, episode,
+                    icon, image, date, previously_shown, created_at
+                FROM programme_refresh_stage WHERE source_id = ?`).run(sourceId);
+                sqlite.prepare('DELETE FROM programme_refresh_stage WHERE source_id = ?').run(sourceId);
+            });
+            commit(workerData.sourceId);
+            parentPort.postMessage({ ok: true });
+        } catch (error) {
+            parentPort.postMessage({ ok: false, error: String(error) });
+        } finally {
+            sqlite.close();
+        }
+    `;
+
+    await new Promise<void>((resolve, reject) => {
+        const worker = new Worker(workerSource, {
+            eval: true,
+            workerData: { path: databasePath, sourceId },
+        });
+        let settled = false;
+        worker.once('message', (message: { ok?: boolean; error?: string }) => {
+            if (settled) return;
+            settled = true;
+            if (message.ok) resolve();
+            else reject(new Error(message.error ?? 'Guide swap worker failed'));
+        });
+        worker.once('error', error => {
+            if (settled) return;
+            settled = true;
+            reject(error);
+        });
+        worker.once('exit', code => {
+            if (settled) return;
+            settled = true;
+            reject(new Error(`Guide swap worker exited unexpectedly with code ${code}`));
+        });
+    });
 }
 
 /**
