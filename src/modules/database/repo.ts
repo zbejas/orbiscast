@@ -999,15 +999,11 @@ async function commitProgrammeStageOffThread(db: Db, sourceId: number): Promise<
         try {
             const commit = sqlite.transaction(sourceId => {
                 sqlite.prepare('DELETE FROM programmes WHERE source_id = ?').run(sourceId);
-                sqlite.prepare(`INSERT INTO programmes (
-                    source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-                    title, description, category, subtitle, episode_num, season, episode,
-                    icon, image, date, previously_shown, created_at
-                )
-                SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-                    title, description, category, subtitle, episode_num, season, episode,
-                    icon, image, date, previously_shown, created_at
-                FROM programme_refresh_stage WHERE source_id = ?`).run(sourceId);
+                sqlite.prepare([
+                    'INSERT INTO programmes (source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp, title, description, category, subtitle, episode_num, season, episode, icon, image, date, previously_shown, created_at)',
+                    'SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp, title, description, category, subtitle, episode_num, season, episode, icon, image, date, previously_shown, created_at',
+                    'FROM programme_refresh_stage WHERE source_id = ?',
+                ].join(' ')).run(sourceId);
                 sqlite.prepare('DELETE FROM programme_refresh_stage WHERE source_id = ?').run(sourceId);
             });
             commit(workerData.sourceId);
