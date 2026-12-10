@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { Worker } from 'node:worker_threads';
 import type { Db } from './client';
 import {
     channels,
@@ -352,6 +353,91 @@ export function replaceSourceChannels(
     });
 
     return run;
+}
+
+
+/**
+ * Refreshes channels in bounded batches so large playlists cannot monopolize
+ * the event loop used by Discord voice playback.
+ */
+export async function replaceSourceChannelsYielding(
+    db: Db,
+    sourceId: number,
+    input: ChannelInput[]
+): Promise<{ seen: number; removed: number }> {
+    const now = Date.now();
+    const maxRow = db
+        .select({ max: sql<number | null>`max(${channels.lastSeenAt})` })
+        .from(channels)
+        .where(eq(channels.sourceId, sourceId))
+        .get();
+    const syncToken = Math.max(now, (maxRow?.max ?? 0) + 1);
+    const visibilityRows = db
+        .select({ groupTitle: iptvGroupVisibility.groupTitle, visible: iptvGroupVisibility.visible })
+        .from(iptvGroupVisibility)
+        .where(eq(iptvGroupVisibility.sourceId, sourceId))
+        .all();
+    const visibilityByGroup = new Map(
+        visibilityRows.map(row => [row.groupTitle.trim().toLowerCase(), row.visible])
+    );
+
+    const chunkSize = 200;
+    for (let index = 0; index < input.length; index += chunkSize) {
+        const chunk = input.slice(index, index + chunkSize);
+        db.transaction(tx => {
+            tx.insert(channels)
+                .values(chunk.map(channel => ({
+                    sourceId,
+                    stableKey: channel.stableKey,
+                    tvgId: channel.tvgId ?? null,
+                    name: channel.name,
+                    logo: channel.logo ?? null,
+                    groupTitle: channel.groupTitle ?? null,
+                    streamUrl: channel.streamUrl,
+                    country: channel.country ?? null,
+                    visible: channel.groupTitle
+                        ? Boolean(visibilityByGroup.get(channel.groupTitle.trim().toLowerCase()))
+                        : false,
+                    lastSeenAt: syncToken,
+                    createdAt: now,
+                    updatedAt: now,
+                })))
+                .onConflictDoUpdate({
+                    target: [channels.sourceId, channels.stableKey],
+                    set: {
+                        tvgId: sql`excluded.tvg_id`,
+                        name: sql`excluded.name`,
+                        logo: sql`excluded.logo`,
+                        groupTitle: sql`excluded.group_title`,
+                        streamUrl: sql`excluded.stream_url`,
+                        country: sql`excluded.country`,
+                        visible: sql`excluded.visible`,
+                        lastSeenAt: syncToken,
+                        updatedAt: now,
+                    },
+                })
+                .run();
+        });
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+
+    let removed = 0;
+    while (true) {
+        const staleRows = db
+            .select({ id: channels.id })
+            .from(channels)
+            .where(and(eq(channels.sourceId, sourceId), ne(channels.lastSeenAt, syncToken)))
+            .orderBy(asc(channels.id))
+            .limit(chunkSize)
+            .all();
+        if (staleRows.length === 0) break;
+        removed += db
+            .delete(channels)
+            .where(inArray(channels.id, staleRows.map(row => row.id)))
+            .run().changes;
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    return { seen: input.length, removed };
 }
 
 /**
@@ -748,37 +834,74 @@ export function listVisibleChannels(db: Db, limit = 1000) {
  * @returns Number of inserted rows
  */
 export async function replaceSourceProgrammes(db: Db, sourceId: number, input: ProgrammeInput[]): Promise<number> {
-    const existingProgrammes = db.select().from(programmes).where(eq(programmes.sourceId, sourceId)).all();
-    const byProgrammeKey = new Map<string, typeof existingProgrammes>();
-    for (const existing of existingProgrammes) {
-        const key = `${existing.channelTvgId}\\u0000${existing.startTimestamp}\\u0000${existing.stopTimestamp}`;
-        const matches = byProgrammeKey.get(key) ?? [];
-        matches.push(existing);
-        byProgrammeKey.set(key, matches);
+    const yieldToEventLoop = () => new Promise<void>(resolve => setImmediate(resolve));
+    const countRow = db
+        .select({ count: sql<number>`count(*)` })
+        .from(programmes)
+        .where(eq(programmes.sourceId, sourceId))
+        .get();
+    let unchanged = (countRow?.count ?? 0) === input.length;
+
+    if (unchanged) {
+        const byProgrammeKey = new Map<string, ProgrammeInput[]>();
+        for (let index = 0; index < input.length; index += 1) {
+            const programme = input[index];
+            if (!programme) continue;
+            const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
+            const matches = byProgrammeKey.get(key) ?? [];
+            matches.push(programme);
+            byProgrammeKey.set(key, matches);
+            if (index > 0 && index % 4096 === 0) await yieldToEventLoop();
+        }
+
+        let lastId = 0;
+        let compared = 0;
+        const pageSize = 400;
+        while (unchanged) {
+            const page = db
+                .select()
+                .from(programmes)
+                .where(and(eq(programmes.sourceId, sourceId), gt(programmes.id, lastId)))
+                .orderBy(asc(programmes.id))
+                .limit(pageSize)
+                .all();
+            if (page.length === 0) break;
+
+            for (const existing of page) {
+                lastId = existing.id;
+                compared += 1;
+                const key = `${existing.channelTvgId}\\u0000${existing.startTimestamp}\\u0000${existing.stopTimestamp}`;
+                const candidate = byProgrammeKey.get(key)?.shift();
+                if (!candidate
+                    || existing.start !== candidate.start
+                    || existing.stop !== candidate.stop
+                    || existing.title !== candidate.title
+                    || existing.description !== (candidate.description ?? '')
+                    || existing.category !== (candidate.category ?? '')
+                    || existing.subtitle !== (candidate.subtitle ?? null)
+                    || existing.episodeNum !== (candidate.episodeNum ?? null)
+                    || existing.season !== (candidate.season ?? null)
+                    || existing.episode !== (candidate.episode ?? null)
+                    || existing.icon !== (candidate.icon ?? null)
+                    || existing.image !== (candidate.image ?? null)
+                    || existing.date !== (candidate.date ?? null)
+                    || existing.previouslyShown !== (candidate.previouslyShown ?? null)) {
+                    unchanged = false;
+                    break;
+                }
+            }
+            if (compared > 0 && compared % pageSize === 0) await yieldToEventLoop();
+        }
+
+        if (unchanged) {
+            unchanged = [...byProgrammeKey.values()].every(matches => matches.length === 0);
+        }
     }
-    const unchanged = existingProgrammes.length === input.length && input.every(programme => {
-        const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
-        const existing = byProgrammeKey.get(key)?.shift();
-        return Boolean(existing)
-            && existing!.start === programme.start
-            && existing!.stop === programme.stop
-            && existing!.title === programme.title
-            && existing!.description === (programme.description ?? '')
-            && existing!.category === (programme.category ?? '')
-            && existing!.subtitle === (programme.subtitle ?? null)
-            && existing!.episodeNum === (programme.episodeNum ?? null)
-            && existing!.season === (programme.season ?? null)
-            && existing!.episode === (programme.episode ?? null)
-            && existing!.icon === (programme.icon ?? null)
-            && existing!.image === (programme.image ?? null)
-            && existing!.date === (programme.date ?? null)
-            && existing!.previouslyShown === (programme.previouslyShown ?? null);
-    });
     if (unchanged) return input.length;
 
     // A TEMP table is connection-local and requires no persistent migration.
     // The existing guide remains queryable while replacement rows are staged.
-    db.run(sql.raw(`CREATE TEMP TABLE IF NOT EXISTS programme_refresh_stage (
+    db.run(sql.raw(`CREATE TABLE IF NOT EXISTS programme_refresh_stage (
         source_id INTEGER NOT NULL,
         channel_tvg_id TEXT NOT NULL,
         start TEXT NOT NULL,
@@ -833,21 +956,88 @@ export async function replaceSourceProgrammes(db: Db, sourceId: number, input: P
         await new Promise<void>(resolve => setImmediate(resolve));
     }
 
-    db.transaction(tx => {
-        tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
-        tx.run(sql`INSERT INTO programmes (
-            source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-            title, description, category, subtitle, episode_num, season, episode,
-            icon, image, date, previously_shown, created_at
-        )
-        SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
-            title, description, category, subtitle, episode_num, season, episode,
-            icon, image, date, previously_shown, created_at
-        FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
-        tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
-    });
+    await commitProgrammeStageOffThread(db, sourceId);
 
     return input.length;
+}
+
+/**
+ * Performs the final guide swap away from the main event loop. SQLite keeps
+ * the replacement atomic, while Discord voice and playback timers continue
+ * running on the application thread.
+ */
+async function commitProgrammeStageOffThread(db: Db, sourceId: number): Promise<void> {
+    const databasePath = (db as unknown as { $client?: { name?: string } }).$client?.name;
+    const swap = () => {
+        db.transaction(tx => {
+            tx.delete(programmes).where(eq(programmes.sourceId, sourceId)).run();
+            tx.run(sql`INSERT INTO programmes (
+                source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                title, description, category, subtitle, episode_num, season, episode,
+                icon, image, date, previously_shown, created_at
+            )
+            SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp,
+                title, description, category, subtitle, episode_num, season, episode,
+                icon, image, date, previously_shown, created_at
+            FROM programme_refresh_stage WHERE source_id = ${sourceId}`);
+            tx.delete(programmeRefreshStage).where(eq(programmeRefreshStage.sourceId, sourceId)).run();
+        });
+    };
+
+    // In-memory databases cannot be reopened by a worker; retain the same
+    // atomic operation for isolated tests and temporary in-memory clients.
+    if (!databasePath || databasePath === ':memory:') {
+        swap();
+        return;
+    }
+
+    const workerSource = `
+        const { parentPort, workerData } = require('node:worker_threads');
+        const Database = require('better-sqlite3');
+        const sqlite = new Database(workerData.path);
+        sqlite.pragma('busy_timeout = 30000');
+        try {
+            const commit = sqlite.transaction(sourceId => {
+                sqlite.prepare('DELETE FROM programmes WHERE source_id = ?').run(sourceId);
+                sqlite.prepare([
+                    'INSERT INTO programmes (source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp, title, description, category, subtitle, episode_num, season, episode, icon, image, date, previously_shown, created_at)',
+                    'SELECT source_id, channel_tvg_id, start, stop, start_timestamp, stop_timestamp, title, description, category, subtitle, episode_num, season, episode, icon, image, date, previously_shown, created_at',
+                    'FROM programme_refresh_stage WHERE source_id = ?',
+                ].join(' ')).run(sourceId);
+                sqlite.prepare('DELETE FROM programme_refresh_stage WHERE source_id = ?').run(sourceId);
+            });
+            commit(workerData.sourceId);
+            parentPort.postMessage({ ok: true });
+        } catch (error) {
+            parentPort.postMessage({ ok: false, error: String(error) });
+        } finally {
+            sqlite.close();
+        }
+    `;
+
+    await new Promise<void>((resolve, reject) => {
+        const worker = new Worker(workerSource, {
+            eval: true,
+            workerData: { path: databasePath, sourceId },
+        });
+        let settled = false;
+        worker.once('message', (message: { ok?: boolean; error?: string }) => {
+            if (settled) return;
+            settled = true;
+            if (message.ok) resolve();
+            else reject(new Error(message.error ?? 'Guide swap worker failed'));
+        });
+        worker.once('error', error => {
+            if (settled) return;
+            settled = true;
+            reject(error);
+        });
+        worker.once('exit', code => {
+            if (settled) return;
+            settled = true;
+            reject(new Error(`Guide swap worker exited unexpectedly with code ${code}`));
+        });
+    });
 }
 
 /**
@@ -884,6 +1074,31 @@ export function queryProgrammes(db: Db, query: ProgrammeQuery) {
  */
 export function pruneProgrammes(db: Db, beforeTimestamp: number): number {
     return db.delete(programmes).where(lte(programmes.stopTimestamp, beforeTimestamp)).run().changes;
+}
+
+/**
+ * Prunes expired guide rows in bounded batches to keep playback callbacks
+ * responsive when a provider has accumulated a large guide history.
+ */
+export async function pruneProgrammesYielding(db: Db, beforeTimestamp: number): Promise<number> {
+    let removed = 0;
+    const batchSize = 400;
+    while (true) {
+        const expired = db
+            .select({ id: programmes.id })
+            .from(programmes)
+            .where(lte(programmes.stopTimestamp, beforeTimestamp))
+            .orderBy(asc(programmes.id))
+            .limit(batchSize)
+            .all();
+        if (expired.length === 0) break;
+        removed += db
+            .delete(programmes)
+            .where(inArray(programmes.id, expired.map(row => row.id)))
+            .run().changes;
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    return removed;
 }
 
 /**

@@ -112,7 +112,7 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
         const stats = await fs.stat(filePath);
         logger.debug(`Streaming XMLTV file: ${stats.size} bytes`);
         await new Promise<void>((resolve, reject) => {
-            const input = createReadStream(filePath);
+            const input = createReadStream(filePath, { highWaterMark: 8 * 1024 });
             let gunzip: ReturnType<typeof createGunzip> | null = null;
             let settled = false;
             const destroyParser = parser as unknown as { destroy?: (error?: Error) => void };
@@ -167,24 +167,31 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     logger.info(`Processing ${output.channels.length} channel entries`);
     logger.info(`Processing ${output.programmes.length} programme entries`);
 
+    const yieldToEventLoop = () => new Promise<void>(resolve => setImmediate(resolve));
     const channelNameMap = new Map<string, string>();
-    for (const channel of output.channels) {
+    for (let index = 0; index < output.channels.length; index += 1) {
+        const channel = output.channels[index];
+        if (!channel) continue;
         if (channel.tvg_id && channel.tvg_name) {
             channelNameMap.set(channel.tvg_id, channel.tvg_name);
         }
+        if (index > 0 && index % 4096 === 0) await yieldToEventLoop();
     }
 
     // Channel elements are normally listed first in XMLTV, but providers are
     // not required to order them that way. Clean duplicate prefixes after the
     // complete channel map is available, without retaining raw programme nodes.
-    for (const programme of output.programmes) {
+    for (let index = 0; index < output.programmes.length; index += 1) {
+        const programme = output.programmes[index];
+        if (!programme) continue;
         const channelName = channelNameMap.get(programme.channel);
         if (channelName && programme.title.startsWith(`${channelName}: `)) {
             programme.title = programme.title.substring(channelName.length + 2);
         }
+        if (index > 0 && index % 4096 === 0) await yieldToEventLoop();
     }
 
-    if (output.programmes.length > 0) logProgrammeStatistics(output.programmes);
+    if (output.programmes.length > 0) await logProgrammeStatistics(output.programmes);
     return output;
 }
 
@@ -376,21 +383,22 @@ function extractEpisodeInfo(episodeElements: any[]): {
  * 
  * @param programmes - Array of programme entries
  */
-function logProgrammeStatistics(programmes: ProgrammeEntry[]): void {
-    // Add summary statistics
-    const channels = new Set(programmes.map(p => p.channel)).size;
-    logger.info(`Parsed ${programmes.length} programmes across ${channels} channels from XMLTV file`);
-
-    // Check for date range in the data
-    if (programmes.length > 0) {
-        // Loop instead of Math.min(...array): spreading a large guide can
-        // overflow the call stack and discard the whole refresh.
-        let min = Infinity;
-        let max = -Infinity;
-        for (const programme of programmes) {
-            if (programme.start_timestamp < min) min = programme.start_timestamp;
-            if (programme.start_timestamp > max) max = programme.start_timestamp;
+async function logProgrammeStatistics(programmes: ProgrammeEntry[]): Promise<void> {
+    const channelIds = new Set<string>();
+    let min = Infinity;
+    let max = -Infinity;
+    for (let index = 0; index < programmes.length; index += 1) {
+        const programme = programmes[index];
+        if (!programme) continue;
+        channelIds.add(programme.channel);
+        if (programme.start_timestamp < min) min = programme.start_timestamp;
+        if (programme.start_timestamp > max) max = programme.start_timestamp;
+        if (index > 0 && index % 4096 === 0) {
+            await new Promise<void>(resolve => setImmediate(resolve));
         }
+    }
+    logger.info(`Parsed ${programmes.length} programmes across ${channelIds.size} channels from XMLTV file`);
+    if (programmes.length > 0) {
         const minDate = new Date(min * 1000);
         const maxDate = new Date(max * 1000);
         logger.info(`Programme date range: ${minDate.toISOString()} to ${maxDate.toISOString()}`);

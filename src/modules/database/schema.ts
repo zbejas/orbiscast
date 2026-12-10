@@ -108,8 +108,8 @@ export const programmes = sqliteTable(
 );
 
 /**
- * Temporary staging rows used to build a refreshed guide without holding the
- * main SQLite connection in a long-running write transaction.
+ * Staging rows used to build a refreshed guide before an atomic background
+ * swap. The final write runs on a worker connection so playback stays responsive.
  */
 export const programmeRefreshStage = sqliteTable('programme_refresh_stage', {
     sourceId: integer('source_id').notNull(),
