@@ -208,31 +208,39 @@ export class IptvService {
                 await fs.mkdir(join(getCacheDir(), cachePrefix), { recursive: true });
                 await fs.writeFile(cachePath, xmltv);
                 const parsed = await extractXMLTVData(cachePath);
-                xmltvMeta = buildChannelMeta(parsed.channels);
-                programmes = parsed.programmes.map(programme => ({
-                    channelTvgId: programme.channel,
-                    start: programme.start,
-                    stop: programme.stop,
-                    startTimestamp: programme.start_timestamp,
-                    stopTimestamp: programme.stop_timestamp,
-                    title: programme.title,
-                    description: programme.description,
-                    category: programme.category,
-                    subtitle: programme.subtitle,
-                    episodeNum: programme.episode_num,
-                    season: programme.season ?? null,
-                    episode: programme.episode ?? null,
-                    icon: programme.icon ?? null,
-                    image: programme.image ?? null,
-                    date: programme.date ?? null,
-                    previouslyShown: programme.previously_shown ?? null,
-                }));
+                xmltvMeta = await buildChannelMetaYielding(parsed.channels);
+                programmes = [];
+                for (let index = 0; index < parsed.programmes.length; index += 1) {
+                    const programme = parsed.programmes[index];
+                    if (!programme) continue;
+                    programmes.push({
+                        channelTvgId: programme.channel,
+                        start: programme.start,
+                        stop: programme.stop,
+                        startTimestamp: programme.start_timestamp,
+                        stopTimestamp: programme.stop_timestamp,
+                        title: programme.title,
+                        description: programme.description,
+                        category: programme.category,
+                        subtitle: programme.subtitle,
+                        episodeNum: programme.episode_num,
+                        season: programme.season ?? null,
+                        episode: programme.episode ?? null,
+                        icon: programme.icon ?? null,
+                        image: programme.image ?? null,
+                        date: programme.date ?? null,
+                        previouslyShown: programme.previously_shown ?? null,
+                    });
+                    if (index > 0 && index % 2048 === 0) {
+                        await new Promise<void>(resolve => setImmediate(resolve));
+                    }
+                }
             } else {
                 logger.warn(`Guide download failed for source ${sourceId}; keeping the existing guide`);
             }
         }
 
-        const input = toChannelInput(playlistChannels, xmltvMeta);
+        const input = await toChannelInputYielding(playlistChannels, xmltvMeta);
         const channelResult = await replaceSourceChannelsYielding(this.db, sourceId, input);
         logger.info(
             `Source ${sourceId}: ${channelResult.seen} channels seen, ${channelResult.removed} removed`
@@ -315,20 +323,30 @@ export function parsePlaylist(content: string): ChannelEntry[] {
     return result;
 }
 
-function buildChannelMeta(input: ChannelEntry[]): Map<string, ChannelEntry> {
+async function buildChannelMetaYielding(input: ChannelEntry[]): Promise<Map<string, ChannelEntry>> {
     const map = new Map<string, ChannelEntry>();
-    for (const channel of input) {
+    for (let index = 0; index < input.length; index += 1) {
+        const channel = input[index];
+        if (!channel) continue;
         if (channel.tvg_id) map.set(`id:${channel.tvg_id}`, channel);
         if (channel.tvg_name) map.set(`name:${channel.tvg_name.toLowerCase()}`, channel);
+        if (index > 0 && index % 2048 === 0) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+        }
     }
     return map;
 }
 
-function toChannelInput(input: ChannelEntry[], meta: Map<string, ChannelEntry> | null): ChannelInput[] {
+async function toChannelInputYielding(
+    input: ChannelEntry[],
+    meta: Map<string, ChannelEntry> | null
+): Promise<ChannelInput[]> {
     const seen = new Set<string>();
     const result: ChannelInput[] = [];
 
-    input.forEach((channel, index) => {
+    for (let index = 0; index < input.length; index += 1) {
+        const channel = input[index];
+        if (!channel) continue;
         const name = channel.tvg_name?.trim() || channel.tvg_id?.trim() || `Channel ${index + 1}`;
         const baseKey = channel.tvg_id?.trim() || name.toLowerCase();
         let stableKey = baseKey || `channel-${index + 1}`;
@@ -350,7 +368,11 @@ function toChannelInput(input: ChannelEntry[], meta: Map<string, ChannelEntry> |
             streamUrl: channel.url,
             country: channel.country || null,
         });
-    });
+
+        if (index > 0 && index % 2048 === 0) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+        }
+    }
 
     return result;
 }
