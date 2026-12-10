@@ -7,7 +7,7 @@ import { channels, iptvSources } from '../database/schema';
 import {
     getSource,
     listSources,
-    pruneProgrammes,
+    pruneProgrammesYielding,
     replaceSourceChannelsYielding,
     replaceSourceProgrammes,
     setSourceRefreshResult,
@@ -241,7 +241,7 @@ export class IptvService {
         if (xmltvUrl && programmes.length > 0) {
             const inserted = await replaceSourceProgrammes(this.db, sourceId, programmes);
             logger.info(`Source ${sourceId}: ${inserted} programmes stored`);
-            pruneProgrammes(this.db, Math.floor(Date.now() / 1000) - PROGRAMME_RETENTION_DAYS * 86400);
+            await pruneProgrammesYielding(this.db, Math.floor(Date.now() / 1000) - PROGRAMME_RETENTION_DAYS * 86400);
         }
 
         if (force) {
