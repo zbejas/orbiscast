@@ -420,10 +420,22 @@ export async function replaceSourceChannelsYielding(
         await new Promise<void>(resolve => setImmediate(resolve));
     }
 
-    const removed = db
-        .delete(channels)
-        .where(and(eq(channels.sourceId, sourceId), ne(channels.lastSeenAt, syncToken)))
-        .run().changes;
+    let removed = 0;
+    while (true) {
+        const staleRows = db
+            .select({ id: channels.id })
+            .from(channels)
+            .where(and(eq(channels.sourceId, sourceId), ne(channels.lastSeenAt, syncToken)))
+            .orderBy(asc(channels.id))
+            .limit(chunkSize)
+            .all();
+        if (staleRows.length === 0) break;
+        removed += db
+            .delete(channels)
+            .where(inArray(channels.id, staleRows.map(row => row.id)))
+            .run().changes;
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
     return { seen: input.length, removed };
 }
 
@@ -993,6 +1005,31 @@ export function queryProgrammes(db: Db, query: ProgrammeQuery) {
  */
 export function pruneProgrammes(db: Db, beforeTimestamp: number): number {
     return db.delete(programmes).where(lte(programmes.stopTimestamp, beforeTimestamp)).run().changes;
+}
+
+/**
+ * Prunes expired guide rows in bounded batches to keep playback callbacks
+ * responsive when a provider has accumulated a large guide history.
+ */
+export async function pruneProgrammesYielding(db: Db, beforeTimestamp: number): Promise<number> {
+    let removed = 0;
+    const batchSize = 400;
+    while (true) {
+        const expired = db
+            .select({ id: programmes.id })
+            .from(programmes)
+            .where(lte(programmes.stopTimestamp, beforeTimestamp))
+            .orderBy(asc(programmes.id))
+            .limit(batchSize)
+            .all();
+        if (expired.length === 0) break;
+        removed += db
+            .delete(programmes)
+            .where(inArray(programmes.id, expired.map(row => row.id)))
+            .run().changes;
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    return removed;
 }
 
 /**
