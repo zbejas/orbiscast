@@ -845,6 +845,7 @@ export async function replaceSourceProgrammes(db: Db, sourceId: number, input: P
         const byProgrammeKey = new Map<string, ProgrammeInput[]>();
         for (let index = 0; index < input.length; index += 1) {
             const programme = input[index];
+            if (!programme) continue;
             const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
             const matches = byProgrammeKey.get(key) ?? [];
             matches.push(programme);
