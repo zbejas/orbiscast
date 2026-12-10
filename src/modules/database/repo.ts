@@ -821,32 +821,68 @@ export function listVisibleChannels(db: Db, limit = 1000) {
  * @returns Number of inserted rows
  */
 export async function replaceSourceProgrammes(db: Db, sourceId: number, input: ProgrammeInput[]): Promise<number> {
-    const existingProgrammes = db.select().from(programmes).where(eq(programmes.sourceId, sourceId)).all();
-    const byProgrammeKey = new Map<string, typeof existingProgrammes>();
-    for (const existing of existingProgrammes) {
-        const key = `${existing.channelTvgId}\\u0000${existing.startTimestamp}\\u0000${existing.stopTimestamp}`;
-        const matches = byProgrammeKey.get(key) ?? [];
-        matches.push(existing);
-        byProgrammeKey.set(key, matches);
+    const yieldToEventLoop = () => new Promise<void>(resolve => setImmediate(resolve));
+    const countRow = db
+        .select({ count: sql<number>`count(*)` })
+        .from(programmes)
+        .where(eq(programmes.sourceId, sourceId))
+        .get();
+    let unchanged = (countRow?.count ?? 0) === input.length;
+
+    if (unchanged) {
+        const byProgrammeKey = new Map<string, ProgrammeInput[]>();
+        for (let index = 0; index < input.length; index += 1) {
+            const programme = input[index];
+            const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
+            const matches = byProgrammeKey.get(key) ?? [];
+            matches.push(programme);
+            byProgrammeKey.set(key, matches);
+            if (index > 0 && index % 4096 === 0) await yieldToEventLoop();
+        }
+
+        let lastId = 0;
+        let compared = 0;
+        const pageSize = 400;
+        while (unchanged) {
+            const page = db
+                .select()
+                .from(programmes)
+                .where(and(eq(programmes.sourceId, sourceId), gt(programmes.id, lastId)))
+                .orderBy(asc(programmes.id))
+                .limit(pageSize)
+                .all();
+            if (page.length === 0) break;
+
+            for (const existing of page) {
+                lastId = existing.id;
+                compared += 1;
+                const key = `${existing.channelTvgId}\\u0000${existing.startTimestamp}\\u0000${existing.stopTimestamp}`;
+                const candidate = byProgrammeKey.get(key)?.shift();
+                if (!candidate
+                    || existing.start !== candidate.start
+                    || existing.stop !== candidate.stop
+                    || existing.title !== candidate.title
+                    || existing.description !== (candidate.description ?? '')
+                    || existing.category !== (candidate.category ?? '')
+                    || existing.subtitle !== (candidate.subtitle ?? null)
+                    || existing.episodeNum !== (candidate.episodeNum ?? null)
+                    || existing.season !== (candidate.season ?? null)
+                    || existing.episode !== (candidate.episode ?? null)
+                    || existing.icon !== (candidate.icon ?? null)
+                    || existing.image !== (candidate.image ?? null)
+                    || existing.date !== (candidate.date ?? null)
+                    || existing.previouslyShown !== (candidate.previouslyShown ?? null)) {
+                    unchanged = false;
+                    break;
+                }
+            }
+            if (compared > 0 && compared % pageSize === 0) await yieldToEventLoop();
+        }
+
+        if (unchanged) {
+            unchanged = [...byProgrammeKey.values()].every(matches => matches.length === 0);
+        }
     }
-    const unchanged = existingProgrammes.length === input.length && input.every(programme => {
-        const key = `${programme.channelTvgId}\\u0000${programme.startTimestamp}\\u0000${programme.stopTimestamp}`;
-        const existing = byProgrammeKey.get(key)?.shift();
-        return Boolean(existing)
-            && existing!.start === programme.start
-            && existing!.stop === programme.stop
-            && existing!.title === programme.title
-            && existing!.description === (programme.description ?? '')
-            && existing!.category === (programme.category ?? '')
-            && existing!.subtitle === (programme.subtitle ?? null)
-            && existing!.episodeNum === (programme.episodeNum ?? null)
-            && existing!.season === (programme.season ?? null)
-            && existing!.episode === (programme.episode ?? null)
-            && existing!.icon === (programme.icon ?? null)
-            && existing!.image === (programme.image ?? null)
-            && existing!.date === (programme.date ?? null)
-            && existing!.previouslyShown === (programme.previouslyShown ?? null);
-    });
     if (unchanged) return input.length;
 
     // A TEMP table is connection-local and requires no persistent migration.
