@@ -8,7 +8,7 @@ import {
     getSource,
     listSources,
     pruneProgrammes,
-    replaceSourceChannels,
+    replaceSourceChannelsYielding,
     replaceSourceProgrammes,
     setSourceRefreshResult,
     type ChannelInput,
@@ -233,7 +233,7 @@ export class IptvService {
         }
 
         const input = toChannelInput(playlistChannels, xmltvMeta);
-        const channelResult = replaceSourceChannels(this.db, sourceId, input);
+        const channelResult = await replaceSourceChannelsYielding(this.db, sourceId, input);
         logger.info(
             `Source ${sourceId}: ${channelResult.seen} channels seen, ${channelResult.removed} removed`
         );
