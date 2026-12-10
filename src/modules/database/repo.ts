@@ -354,6 +354,79 @@ export function replaceSourceChannels(
     return run;
 }
 
+
+/**
+ * Refreshes channels in bounded batches so large playlists cannot monopolize
+ * the event loop used by Discord voice playback.
+ */
+export async function replaceSourceChannelsYielding(
+    db: Db,
+    sourceId: number,
+    input: ChannelInput[]
+): Promise<{ seen: number; removed: number }> {
+    const now = Date.now();
+    const maxRow = db
+        .select({ max: sql<number | null>`max(${channels.lastSeenAt})` })
+        .from(channels)
+        .where(eq(channels.sourceId, sourceId))
+        .get();
+    const syncToken = Math.max(now, (maxRow?.max ?? 0) + 1);
+    const visibilityRows = db
+        .select({ groupTitle: iptvGroupVisibility.groupTitle, visible: iptvGroupVisibility.visible })
+        .from(iptvGroupVisibility)
+        .where(eq(iptvGroupVisibility.sourceId, sourceId))
+        .all();
+    const visibilityByGroup = new Map(
+        visibilityRows.map(row => [row.groupTitle.trim().toLowerCase(), row.visible])
+    );
+
+    const chunkSize = 200;
+    for (let index = 0; index < input.length; index += chunkSize) {
+        const chunk = input.slice(index, index + chunkSize);
+        db.transaction(tx => {
+            tx.insert(channels)
+                .values(chunk.map(channel => ({
+                    sourceId,
+                    stableKey: channel.stableKey,
+                    tvgId: channel.tvgId ?? null,
+                    name: channel.name,
+                    logo: channel.logo ?? null,
+                    groupTitle: channel.groupTitle ?? null,
+                    streamUrl: channel.streamUrl,
+                    country: channel.country ?? null,
+                    visible: channel.groupTitle
+                        ? Boolean(visibilityByGroup.get(channel.groupTitle.trim().toLowerCase()))
+                        : false,
+                    lastSeenAt: syncToken,
+                    createdAt: now,
+                    updatedAt: now,
+                })))
+                .onConflictDoUpdate({
+                    target: [channels.sourceId, channels.stableKey],
+                    set: {
+                        tvgId: sql`excluded.tvg_id`,
+                        name: sql`excluded.name`,
+                        logo: sql`excluded.logo`,
+                        groupTitle: sql`excluded.group_title`,
+                        streamUrl: sql`excluded.stream_url`,
+                        country: sql`excluded.country`,
+                        visible: sql`excluded.visible`,
+                        lastSeenAt: syncToken,
+                        updatedAt: now,
+                    },
+                })
+                .run();
+        });
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+
+    const removed = db
+        .delete(channels)
+        .where(and(eq(channels.sourceId, sourceId), ne(channels.lastSeenAt, syncToken)))
+        .run().changes;
+    return { seen: input.length, removed };
+}
+
 /**
  * Sets visibility for a batch of channels.
  *
