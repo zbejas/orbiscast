@@ -171,6 +171,7 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     const channelNameMap = new Map<string, string>();
     for (let index = 0; index < output.channels.length; index += 1) {
         const channel = output.channels[index];
+        if (!channel) continue;
         if (channel.tvg_id && channel.tvg_name) {
             channelNameMap.set(channel.tvg_id, channel.tvg_name);
         }
@@ -182,6 +183,7 @@ export async function extractXMLTVData(filePath: string): Promise<ParsedXMLTV> {
     // complete channel map is available, without retaining raw programme nodes.
     for (let index = 0; index < output.programmes.length; index += 1) {
         const programme = output.programmes[index];
+        if (!programme) continue;
         const channelName = channelNameMap.get(programme.channel);
         if (channelName && programme.title.startsWith(`${channelName}: `)) {
             programme.title = programme.title.substring(channelName.length + 2);
@@ -387,6 +389,7 @@ async function logProgrammeStatistics(programmes: ProgrammeEntry[]): Promise<voi
     let max = -Infinity;
     for (let index = 0; index < programmes.length; index += 1) {
         const programme = programmes[index];
+        if (!programme) continue;
         channelIds.add(programme.channel);
         if (programme.start_timestamp < min) min = programme.start_timestamp;
         if (programme.start_timestamp > max) max = programme.start_timestamp;
