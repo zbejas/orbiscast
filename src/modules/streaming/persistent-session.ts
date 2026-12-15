@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
-import { demux, Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
+import { Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
 import { AudioStream, VideoStream } from './media-stream';
+import { demuxStream, type DemuxedMedia } from './demux-stream';
 import { appendFfmpegLine, KEYFRAME_OPTIONS } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
@@ -29,6 +30,8 @@ export interface PersistentStreamOptions {
     encoder: ReturnType<typeof Encoders.software>;
     inputOptions: string[];
     headers: Record<string, string>;
+    /** Set false only for tests that cannot bind the FFmpeg ZMQ audio port. */
+    includeAudio?: boolean;
     /** Cap the re-encode height. Discord does not need more than 1080p. */
     maxHeight?: number;
     /** Replaces the library's height-only scale filter with a capped box. */
@@ -39,6 +42,7 @@ interface ActiveSource {
     output: Readable;
     video: Readable;
     audio: Readable | null;
+    demux: DemuxedMedia;
     abort: AbortController;
     process: FfmpegProcess;
     error: string | null;
@@ -60,6 +64,7 @@ export class PersistentStream {
     private stopped = false;
     private swapping = false;
     private videoCodec: VideoCodec | null = null;
+    private pendingAbort: AbortController | null = null;
     private queue: Promise<void> = Promise.resolve();
 
     constructor(private readonly streamer: Streamer) {}
@@ -85,15 +90,20 @@ export class PersistentStream {
                 await this.startSource(url, true);
             });
         } catch (error) {
+            const stopped = this.stopped;
             const message = error instanceof Error ? error.message : String(error);
-            logger.error(`Media stream failed to start: ${redactSecrets(message)}`);
+            if (!stopped) {
+                logger.error(`Media stream failed to start: ${redactSecrets(message)}`);
+            }
             this.stopped = true;
             await this.enqueue(async () => {
                 await this.stopSource();
                 this.cleanupConnection();
             });
             this.resolveSession = null;
-            return { aborted: false, error: message };
+            return stopped
+                ? { aborted: true, error: null }
+                : { aborted: false, error: message };
         }
 
         return session;
@@ -114,6 +124,9 @@ export class PersistentStream {
             logger.info('Replacing media source and keeping the Discord stream open');
             try {
                 await this.stopSource();
+                if (this.stopped) {
+                    throw new Error('Media stream is not active');
+                }
                 await this.startSource(url, false);
                 this.videoStream?.resumePacing();
                 this.audioStream?.resumePacing();
@@ -156,6 +169,7 @@ export class PersistentStream {
     async stop(): Promise<void> {
         if (!this.options && !this.connection && !this.resolveSession) return;
         this.stopped = true;
+        this.pendingAbort?.abort();
         await this.enqueue(async () => {
             await this.stopSource();
             await this.videoStream?.idle();
@@ -182,10 +196,12 @@ export class PersistentStream {
 
     private async startSource(url: string, initial: boolean): Promise<void> {
         if (!this.options) throw new Error('Media stream options are missing');
+        if (this.stopped) throw new Error('Media stream is not active');
         const connection = this.connection;
         if (!connection) throw new Error('Discord stream connection is not active');
 
         const abort = new AbortController();
+        this.pendingAbort = abort;
         const prepared = prepareStream(
             url,
             {
@@ -196,6 +212,7 @@ export class PersistentStream {
                 bitrateVideoMax: this.options.bitrateVideoMax,
                 videoCodec: 'H264',
                 encoder: this.options.encoder,
+                includeAudio: this.options.includeAudio,
                 customInputOptions: this.options.inputOptions,
                 customHeaders: this.options.headers,
                 customFfmpegFlags: [
@@ -218,34 +235,62 @@ export class PersistentStream {
             );
         };
         prepared.command.on('stderr', (line: string) => appendFfmpegLine(ffmpegLog, line));
-        ffmpeg.catch(() => {
-            // Mark the rejection handled until the source exists.
+
+        let source: ActiveSource | null = null;
+        let demux: DemuxedMedia | null = null;
+        const destroyOutput = () => {
+            // Destroying the output wakes a demuxer that is waiting on a failed
+            // or cancelled FFmpeg process instead of leaving it pending forever.
+            if (!prepared.output.destroyed) {
+                prepared.output.destroy();
+            }
+        };
+        const killProcess = () => {
+            try {
+                ffmpeg.kill('SIGKILL');
+            } catch {
+                // The process may already have exited.
+            }
+        };
+        const abortSource = () => {
+            killProcess();
+            destroyOutput();
+        };
+        abort.signal.addEventListener('abort', abortSource, { once: true });
+
+        ffmpeg.catch((error: unknown) => {
+            if (abort.signal.aborted) return;
+            if (source) {
+                source.error ??= String(error);
+            }
+            logFfmpegTail();
+            destroyOutput();
         });
 
         try {
-            const demuxed = await demux(prepared.output, { format: 'nut' });
-            if (!demuxed.video) {
+            demux = await demuxStream(prepared.output, { format: 'nut', signal: abort.signal });
+            if (!demux.video) {
                 throw new Error('No video stream in media');
             }
             if (this.stopped || this.connection !== connection) {
                 throw new Error('Media stream is not active');
             }
 
-            const codec = VIDEO_CODECS[Number(demuxed.video.codec)] ?? 'H264';
+            const codec = VIDEO_CODECS[Number(demux.video.codec)] ?? 'H264';
             const fps = Math.max(
                 1,
-                Math.round(demuxed.video.framerate_num / Math.max(1, demuxed.video.framerate_den))
+                Math.round(demux.video.framerate_num / Math.max(1, demux.video.framerate_den))
             );
             logger.info(
-                `Media video: ${codec} ${demuxed.video.width}x${demuxed.video.height} at ${fps} fps`
+                `Media video: ${codec} ${demux.video.width}x${demux.video.height} at ${fps} fps`
             );
             if (initial) {
                 this.videoCodec = codec;
                 connection.setPacketizer(codec);
                 connection.mediaConnection.setSpeaking(true);
                 connection.mediaConnection.setVideoAttributes(true, {
-                    width: demuxed.video.width,
-                    height: demuxed.video.height,
+                    width: demux.video.width,
+                    height: demux.video.height,
                     fps,
                 });
                 this.videoStream = new VideoStream(connection);
@@ -256,7 +301,7 @@ export class PersistentStream {
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
 
-            if (demuxed.audio) {
+            if (demux.audio) {
                 this.audioStream ??= new AudioStream(connection);
                 this.audioStream.reset();
                 videoStream.syncStream = this.audioStream;
@@ -265,37 +310,33 @@ export class PersistentStream {
             }
             videoStream.reset();
 
-            const source: ActiveSource = {
+            source = {
                 output: prepared.output,
-                video: demuxed.video.stream,
-                audio: demuxed.audio?.stream ?? null,
+                video: demux.video.stream,
+                audio: demux.audio?.stream ?? null,
+                demux,
                 abort,
                 process: ffmpeg,
                 error: null,
                 ended: false,
             };
             this.source = source;
+            const activeSource = source;
             const finish = () => {
-                if (source.ended) return;
-                source.ended = true;
-                if (this.source !== source) return;
-                void this.handleSourceEnd(source);
+                if (activeSource.ended) return;
+                activeSource.ended = true;
+                if (this.source !== activeSource) return;
+                void this.handleSourceEnd(activeSource);
             };
 
-            ffmpeg.catch((error: unknown) => {
-                if (!abort.signal.aborted) {
-                    source.error ??= String(error);
-                    logFfmpegTail();
-                }
-            });
             source.video.once('end', finish);
             source.video.once('error', (error: Error) => {
-                source.error ??= String(error);
+                activeSource.error ??= String(error);
                 finish();
             });
             source.video.once('close', finish);
             source.audio?.once('error', (error: Error) => {
-                source.error ??= String(error);
+                activeSource.error ??= String(error);
             });
 
             source.video.pipe(videoStream, { end: false });
@@ -304,6 +345,9 @@ export class PersistentStream {
             }
         } catch (error) {
             abort.abort();
+            if (demux && this.source?.demux !== demux) {
+                await demux.close().catch(() => undefined);
+            }
             try {
                 await ffmpeg;
             } catch {
@@ -311,12 +355,21 @@ export class PersistentStream {
             }
             logFfmpegTail();
             throw error;
+        } finally {
+            abort.signal.removeEventListener('abort', abortSource);
+            if (this.pendingAbort === abort) {
+                this.pendingAbort = null;
+            }
         }
     }
 
     private async handleSourceEnd(source: ActiveSource): Promise<void> {
         if (this.source !== source || this.swapping || this.stopped) return;
 
+        // Release any frame waiting on audio sync before idling: the source has
+        // no more timestamps to advance the other stream.
+        this.videoStream?.reset();
+        this.audioStream?.reset();
         await this.videoStream?.idle();
         await this.audioStream?.idle();
         if (this.source !== source || this.swapping || this.stopped) return;
@@ -334,7 +387,7 @@ export class PersistentStream {
         if (!source) return;
         source.ended = true;
         try {
-            source.process.kill('SIGCONT');
+            source.process.kill('SIGKILL');
         } catch {
             // The process may already have exited.
         }
@@ -344,6 +397,7 @@ export class PersistentStream {
         source.video.destroy();
         source.audio?.destroy();
         source.output.destroy();
+        await source.demux.close().catch(() => undefined);
         this.videoStream?.reset();
         this.audioStream?.reset();
         try {
