@@ -1,0 +1,101 @@
+name: Build and Publish Docker Image
+
+# Publishes the production image to Docker Hub. Runs when a GitHub Release is
+# published, and is called by release.yml with the version it is about to
+# release (a release created with GITHUB_TOKEN does not trigger workflows).
+on:
+    release:
+        types: [published]
+    workflow_call:
+        inputs:
+            version:
+                description: "Version to publish, without a v prefix"
+                required: true
+                type: string
+            latest:
+                description: "Move the latest tag for a stable release"
+                required: false
+                type: boolean
+                default: false
+            ref:
+                description: "Git ref or SHA to build; defaults to the caller SHA"
+                required: false
+                type: string
+        secrets:
+            DOCKER_USERNAME:
+                required: true
+            DOCKER_TOKEN:
+                required: true
+
+permissions:
+    contents: read
+    packages: write
+    attestations: write
+    id-token: write
+
+jobs:
+    build-and-push:
+        name: Push Docker image to Docker Hub
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - name: Check out the repo
+              uses: actions/checkout@v7
+              with:
+                  ref: ${{ inputs.ref || github.sha }}
+
+            - name: Resolve image version
+              id: release
+              env:
+                  CALL_VERSION: ${{ inputs.version }}
+                  RELEASE_TAG: ${{ github.event.release.tag_name }}
+                  CALL_LATEST: ${{ inputs.latest }}
+              run: |
+                  tag="${CALL_VERSION:-$RELEASE_TAG}"
+                  version="${tag#v}"
+                  if [ -z "$version" ]; then
+                      echo "::error::Missing release version"
+                      exit 1
+                  fi
+                  if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+                      echo "::error::Expected a semver version, got '$version'"
+                      exit 1
+                  fi
+                  if [[ "$version" == *-* ]]; then
+                      prerelease=true
+                  else
+                      prerelease=false
+                  fi
+                  latest=false
+                  if [ "$prerelease" = "false" ] && [ "$CALL_LATEST" = "true" ]; then
+                      latest=true
+                  fi
+                  {
+                      echo "version=$version"
+                      echo "latest=$latest"
+                  } >> "$GITHUB_OUTPUT"
+
+            - name: Log in to Docker Hub
+              uses: docker/login-action@v4
+              with:
+                  username: ${{ secrets.DOCKER_USERNAME }}
+                  password: ${{ secrets.DOCKER_TOKEN }}
+
+            - name: Extract metadata (tags, labels) for Docker
+              id: meta
+              uses: docker/metadata-action@v6
+              with:
+                  images: zbejas/orbiscast
+                  tags: |
+                      type=raw,value=${{ steps.release.outputs.version }}
+                      type=raw,value=latest,enable=${{ steps.release.outputs.latest == 'true' }}
+
+            - name: Build and push Docker image
+              id: push
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  file: ./Dockerfile
+                  push: true
+                  tags: ${{ steps.meta.outputs.tags }}
+                  labels: ${{ steps.meta.outputs.labels }}

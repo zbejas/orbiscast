@@ -15,6 +15,8 @@ OrbisCast runs as one Node process that serves the WebUI, the API, the Discord c
 | `src/web/public-assets.ts` | Public `/embed/assets` proxy |
 | `Dockerfile` | Two-stage build and runtime image |
 | `compose.yml` | Port, volume, and restart policy |
+| `.github/workflows/release.yml` | Version check, release verification, Docker call, and GitHub Release creation |
+| `.github/workflows/docker-publish.yml` | Reusable Docker Hub image build and publish workflow |
 | `data/` | Database, keys, logs, and cache (not committed) |
 | `drizzle/` | Migrations applied on boot |
 
@@ -109,6 +111,22 @@ services:
 - The image uses `node:22-trixie-slim`, because `node-datachannel` needs GLIBC 2.38 or newer.
 - FFmpeg comes from the Debian package so the `azmq` audio filter is present.
 - The health check calls `/api/health`.
+
+### Releases
+
+The root `package.json` `version` field is the only product version source.
+
+1. Bump `package.json` in the PR that should ship. The workflow does not bump versions.
+2. Merge to `master`. `.github/workflows/release.yml` runs when `package.json` or either release workflow changes.
+3. The version job checks GitHub Releases for tag `<version>`. If it exists, the run stops with no image or release changes.
+4. Verification runs `npm ci`, `npm run typecheck`, and `npm test`.
+5. `docker-publish.yml` builds and pushes `zbejas/orbiscast:<version>`, plus `latest` for stable new releases.
+6. The release job creates tag `<version>` and the GitHub Release with generated notes, after the image push succeeds.
+
+- A release created with `GITHUB_TOKEN` does not trigger another workflow; `release.yml` calls `docker-publish.yml` directly.
+- Publishing a release manually in GitHub runs `docker-publish.yml` through `release: published`; that path pushes `<version>` but does not move `latest`.
+- Run **Release** with `force` enabled to rebuild an already-released version. Verification and the image build use the existing `<version>` tag, no second release is created, and `latest` does not move.
+- Pre-release versions such as `1.4.0-rc.1` get only the `<version>` tag.
 
 ### Updating
 
