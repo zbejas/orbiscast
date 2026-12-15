@@ -22,6 +22,8 @@ Older databases stored one Plex server in the `settings` table. On first boot, `
 | `src/modules/jellyfin/client.ts` | Jellyfin HTTP client and response normalization |
 | `src/modules/playback/engine.ts` | Global playback state and exclusivity |
 | `src/modules/streaming/index.ts` | Voice connection and FFmpeg pipeline |
+| `src/modules/streaming/persistent-session.ts` | Stream session, source swaps, and teardown |
+| `src/modules/streaming/demux-stream.ts` | NUT demuxer with backpressure and cleanup |
 | `assets/plex-placeholder.png` | Source image for the placeholder clip |
 | `test/media/` | Media source and provider tests |
 
@@ -213,7 +215,7 @@ idle -> media -> idle
 - **Headers are required.** Both providers reject HLS requests without their auth header, so keep the proxy.
 - **Session cleanup is required.** Abandoned transcode sessions consume CPU until they time out. Pause keeps the session alive on purpose; stop or skip to release it.
 - **Pause uses Discord's paused state.** Send `STREAM_SET_PAUSED` before `SIGSTOP`; removing the opcode changes the viewer experience to a frozen last frame.
-- **A paused stream is a stopped FFmpeg process.** `stopStreaming` sends `SIGCONT` before aborting.
+- **Stream teardown closes the demuxer.** `PersistentStream` uses `streaming/demux-stream.ts` instead of the library `demux`. The library's node-av packet thread busy-spins when backpressure fills its queue, and a stopped stream that only destroys its output pipe leaves that loop running forever. Stop, natural end, and source swaps close the demuxer and kill FFmpeg. Pause uses `SIGSTOP`; resume sends `SIGCONT`.
 - **The placeholder clip is cached.** Delete `data/cache/media-placeholder.mp4` after changing the source image.
 - **Source deletion is permanent for queue entries.** The queue rows cascade with the source.
 - **History is per item, not per queue entry.** Re-adding or re-queueing the same item resumes the saved position unless the request sets `startOver`.

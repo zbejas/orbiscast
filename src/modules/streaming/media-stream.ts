@@ -96,19 +96,15 @@ export abstract class BaseMediaStream extends Writable {
     protected abstract sendFrame(frame: Buffer, frametime: number): Promise<void>;
 
     private get isAhead(): boolean {
-        if (this.pts === undefined || this.syncStreamValue?.pts === undefined) return false;
-        return (
-            this.syncStreamValue.writableEnded === false &&
-            this.pts - this.syncStreamValue.pts > 20
-        );
+        const sync = this.syncStreamValue;
+        if (this.pts === undefined || sync?.pts === undefined) return false;
+        return !sync.writableEnded && !sync.destroyed && this.pts - sync.pts > 20;
     }
 
     private get isBehind(): boolean {
-        if (this.pts === undefined || this.syncStreamValue?.pts === undefined) return false;
-        return (
-            this.syncStreamValue.writableEnded === false &&
-            this.pts - this.syncStreamValue.pts < -20
-        );
+        const sync = this.syncStreamValue;
+        if (this.pts === undefined || sync?.pts === undefined) return false;
+        return !sync.writableEnded && !sync.destroyed && this.pts - sync.pts < -20;
     }
 
     private resetTiming(): void {
@@ -181,8 +177,11 @@ export abstract class BaseMediaStream extends Writable {
                 return;
             }
             if (this.syncEnabled && this.isAhead) {
+                // A zero or invalid duration must not turn the sync wait into a
+                // tight loop that pins a CPU core.
+                const wait = Number.isFinite(frametime) && frametime > 0 ? frametime : 10;
                 do {
-                    await sleep(frametime);
+                    await sleep(wait);
                 } while (
                     this.syncEnabled &&
                     !this.paused &&

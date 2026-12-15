@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VideoStream, type MediaPacket } from '../src/modules/streaming/media-stream';
+import { AudioStream, VideoStream, type MediaPacket } from '../src/modules/streaming/media-stream';
 
 function packet(pts: number): MediaPacket {
     return {
@@ -49,5 +49,34 @@ describe('BaseMediaStream pause', () => {
         await write;
         expect(sent).toHaveLength(0);
         stream.destroy();
+    });
+});
+
+describe('BaseMediaStream sync pacing', () => {
+    it('does not busy-spin on zero-duration frames and exits when reset', async () => {
+        const sent: Buffer[] = [];
+        const video = createStream(sent);
+        const audio = new AudioStream({
+            sendVideoFrame: () => undefined,
+            sendAudioFrame: () => undefined,
+        });
+        video.syncStream = audio;
+
+        await new Promise<void>(resolve => audio.write(packet(0), () => resolve()));
+        const write = new Promise<void>((resolve, reject) =>
+            video.write(packet(1000), error => (error ? reject(error) : resolve()))
+        );
+
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const cpuBefore = process.cpuUsage();
+        await new Promise(resolve => setTimeout(resolve, 120));
+        const usage = process.cpuUsage(cpuBefore);
+        expect((usage.user + usage.system) / 1000).toBeLessThan(60);
+
+        video.reset();
+        await write;
+        expect(sent).toHaveLength(1);
+        audio.destroy();
+        video.destroy();
     });
 });

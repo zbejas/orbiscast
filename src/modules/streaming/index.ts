@@ -2,8 +2,6 @@ import { Client } from '@lng2004/discord.js-selfbot-v13';
 import {
     Encoders,
     GatewayOpCodes,
-    prepareStream,
-    playStream,
     Streamer,
     Utils,
 } from '@dank074/discord-video-stream';
@@ -11,7 +9,7 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
 import type { PlaybackViewerDto } from '../../shared/types';
-import { appendFfmpegLine, buildScaleFilter, KEYFRAME_OPTIONS, LOW_LATENCY_INPUT_OPTIONS } from './ffmpeg';
+import { buildScaleFilter, LOW_LATENCY_INPUT_OPTIONS } from './ffmpeg';
 import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
@@ -33,14 +31,11 @@ export interface StreamResult {
 }
 
 let streamer = new Streamer(new Client());
-let abortController = new AbortController();
 let joinListenerClient: Client | null = null;
 const streamerJoinHandlers = new Set<(guildId: string) => void>();
 const viewerChangeHandlers = new Set<() => void>();
 let currentChannelEntry: ChannelEntry | null = null;
 let persistentStream: PersistentStream | null = null;
-let streamProcess: (Promise<unknown> & { kill: (signal?: NodeJS.Signals | number) => boolean }) | null = null;
-let streamPaused = false;
 let streamSpectatorMonitor: ReturnType<typeof setInterval> | null = null;
 let streamAloneTime = 0;
 let settings: StreamSettings = {
@@ -347,29 +342,16 @@ function signalStreamPaused(paused: boolean): boolean {
  * @returns True when the stream was paused
  */
 export function pauseStreaming(): boolean {
-    if (persistentStream?.active) {
-        if (!signalStreamPaused(true)) {
-            return false;
-        }
-        const paused = persistentStream.pause();
-        if (!paused) {
-            signalStreamPaused(false);
-            return false;
-        }
-        logger.info('Paused video stream with the Discord pause state');
-        return true;
-    }
-    if (!currentChannelEntry || !streamProcess || streamPaused) {
+    if (!persistentStream?.active) {
         return false;
     }
     if (!signalStreamPaused(true)) {
         return false;
     }
-    if (!streamProcess.kill('SIGSTOP')) {
+    if (!persistentStream.pause()) {
         signalStreamPaused(false);
         return false;
     }
-    streamPaused = true;
     logger.info('Paused video stream with the Discord pause state');
     return true;
 }
@@ -380,23 +362,13 @@ export function pauseStreaming(): boolean {
  * @returns True when the stream was resumed
  */
 export function resumeStreaming(): boolean {
-    if (persistentStream?.active) {
-        const resumed = persistentStream.resume();
-        if (!resumed) {
-            return false;
-        }
-        signalStreamPaused(false);
-        logger.info('Resumed video stream');
-        return true;
-    }
-    if (!currentChannelEntry || !streamProcess || !streamPaused) {
+    if (!persistentStream?.active) {
         return false;
     }
-    if (!streamProcess.kill('SIGCONT')) {
+    if (!persistentStream.resume()) {
         return false;
     }
     signalStreamPaused(false);
-    streamPaused = false;
     logger.info('Resumed video stream');
     return true;
 }
@@ -558,94 +530,45 @@ export async function startStreaming(
     }
 
     await libraryFixesReady;
-    let signal = abortController.signal;
-    let errorMessage: string | null = null;
-    const ffmpegLog: string[] = [];
-    let ffmpegTailLogged = false;
-    const logFfmpegTail = () => {
-        if (ffmpegTailLogged || ffmpegLog.length === 0) return;
-        ffmpegTailLogged = true;
-        logger.error(`Last FFmpeg output:\n${ffmpegLog.map(line => redactSecrets(line)).join('\n')}`);
-    };
+    logger.info('Stopping any possible existing stream');
+    await stopStreaming();
+
+    const encoder = Encoders.software({
+        x264: { preset: 'veryfast' },
+        x265: { preset: 'veryfast' },
+    });
+    const session = new PersistentStream(streamer);
+    persistentStream = session;
+    currentChannelEntry = channelEntry;
+    const cleanupMonitoring =
+        options.monitor === false ? () => undefined : startSpectatorMonitoring();
+    logger.info(`Streaming channel: ${channelEntry.tvg_name ?? 'unknown'}.`);
 
     try {
-        logger.info('Stopping any possible existing stream');
-        await stopStreaming();
-        signal = abortController.signal;
-
-        logger.info(`Attempting to stream: ${channelEntry.tvg_name ?? 'unknown'}`);
-
-        const encoder = Encoders.software({
-            x264: { preset: 'veryfast' },
-            x265: { preset: 'veryfast' },
+        return await session.start(channelEntry.url, {
+            noTranscoding: settings.disableTranscode,
+            bitrateVideo: settings.bitrateVideo,
+            bitrateVideoMax: settings.bitrateVideoMax,
+            encoder,
+            // The library's minimizeLatency passes an invalid `-flags lowdelay`.
+            inputOptions: [
+                ...(settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
+                ...(options.inputOptions ?? []),
+            ],
+            headers: options.headers ?? {},
         });
-        const inputOptions = [
-            ...(settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
-            ...(options.inputOptions ?? []),
-        ];
-
-        const { command, output, promise } = prepareStream(
-            channelEntry.url,
-            {
-                noTranscoding: settings.disableTranscode,
-                // The library's minimizeLatency passes an invalid `-flags lowdelay`.
-                minimizeLatency: false,
-                bitrateVideo: settings.bitrateVideo,
-                bitrateVideoMax: settings.bitrateVideoMax,
-                videoCodec: Utils.normalizeVideoCodec('H264'),
-                encoder,
-                customInputOptions: inputOptions,
-                customHeaders: options.headers ?? {},
-                customFfmpegFlags: KEYFRAME_OPTIONS,
-            },
-            signal
-        );
-        command.on('stderr', (line: string) => appendFfmpegLine(ffmpegLog, line));
-
-        currentChannelEntry = channelEntry;
-        streamProcess = promise as Promise<unknown> & {
-            kill: (signal?: NodeJS.Signals | number) => boolean;
-        };
-        streamPaused = false;
-
-        promise.catch((err: unknown) => {
-            if (!signal.aborted) {
-                errorMessage = String(err);
-                logger.error(`FFmpeg process error: ${redactSecrets(String(err))}`);
-                logFfmpegTail();
-            }
-        });
-
-        command.on('error', (err: unknown) => {
-            if (!signal.aborted) {
-                errorMessage = String(err);
-                logger.error(`FFmpeg ${redactSecrets(String(err))}`);
-                logFfmpegTail();
-            }
-        });
-
-        command.on('end', () => {
-            logger.debug('FFmpeg process ended');
-        });
-
-        logger.info(`Streaming channel: ${channelEntry.tvg_name}.`);
-        const cleanupMonitoring = options.monitor === false ? () => undefined : startSpectatorMonitoring();
-
-        try {
-            await playStream(output, streamer, { type: 'go-live' }, signal);
-        } finally {
-            cleanupMonitoring();
-        }
-
-        return { aborted: signal.aborted, error: errorMessage };
     } catch (error) {
-        if (!signal.aborted) {
-            errorMessage = String(error);
-            logger.error(`Error starting stream: ${redactSecrets(String(error))}`);
-            logFfmpegTail();
-            await stopStreaming();
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error(`Error starting stream: ${redactSecrets(message)}`);
+        return { aborted: false, error: message };
+    } finally {
+        if (persistentStream === session) {
+            cleanupMonitoring();
+            persistentStream = null;
+            if (currentChannelEntry === channelEntry) {
+                currentChannelEntry = null;
+            }
         }
-        return { aborted: signal.aborted, error: errorMessage };
     }
 }
 
@@ -705,9 +628,9 @@ export async function startMediaStreaming(
         if (persistentStream === session) {
             cleanupMonitoring();
             persistentStream = null;
-        }
-        if (currentChannelEntry === channelEntry) {
-            currentChannelEntry = null;
+            if (currentChannelEntry === channelEntry) {
+                currentChannelEntry = null;
+            }
         }
     }
 }
@@ -743,12 +666,6 @@ export async function stopStreaming(): Promise<void> {
             persistentStream = null;
             await session.stop();
         }
-        if (streamProcess && streamPaused) {
-            streamProcess.kill('SIGCONT');
-        }
-        abortController.abort();
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        abortController = new AbortController();
 
         if (streamSpectatorMonitor) {
             logger.debug('Clearing spectator monitor');
@@ -756,8 +673,6 @@ export async function stopStreaming(): Promise<void> {
             streamSpectatorMonitor = null;
         }
         streamAloneTime = 0;
-        streamProcess = null;
-        streamPaused = false;
 
         if (!currentChannelEntry) {
             logger.debug('No channel currently playing');
