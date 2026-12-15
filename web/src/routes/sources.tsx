@@ -450,7 +450,7 @@ export function SourcesPanel() {
                         to="/media"
                         className="text-xs font-medium text-blurple-text hover:text-[#a5acff]"
                     >
-                        Plex and Jellyfin are on the Media page
+                        Plex, Jellyfin, and Emby are on the Media page
                     </Link>
                 </div>
 

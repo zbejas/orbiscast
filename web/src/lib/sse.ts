@@ -127,6 +127,7 @@ export function useAppEvents(): SseStatus {
                 void client.invalidateQueries({ queryKey: qk.settings });
                 void client.invalidateQueries({ queryKey: qk.mediaSources });
                 void client.invalidateQueries({ queryKey: qk.mediaChannels });
+                void client.invalidateQueries({ queryKey: ['guide'] });
             }
         },
         { eventNames: ['playback', 'sources', 'discord', 'queue', 'media', 'history', 'settings'] }

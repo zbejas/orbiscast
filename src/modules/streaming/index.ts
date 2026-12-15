@@ -1,16 +1,18 @@
 import { Client } from '@lng2004/discord.js-selfbot-v13';
-import {
-    Encoders,
-    GatewayOpCodes,
-    Streamer,
-    Utils,
-} from '@dank074/discord-video-stream';
+import { GatewayOpCodes, Streamer, Utils } from '@dank074/discord-video-stream';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { ChannelEntry } from '../../interfaces/iptv';
-import type { PlaybackViewerDto } from '../../shared/types';
-import { buildScaleFilter, LOW_LATENCY_INPUT_OPTIONS } from './ffmpeg';
+import type { FfmpegProfile, PlaybackViewerDto } from '../../shared/types';
+import {
+    buildScaleFilter,
+    filterFfmpegOptionsForUrl,
+    resolveFfmpegProfileOptions,
+} from './ffmpeg';
+import { defaultSoftwareEncoder, resolveVideoEncoder, type VideoEncoderGetter } from './encoder';
+import { HLS_FETCH_TIMEOUT_MS, HLS_MAX_PLAYLIST_BYTES, resolveHlsPlaybackUrl } from './hls-variant';
 import { applyLibraryFixes, setVideoPacerFloor, VIDEO_PACER_MAX_MULTIPLIER } from './library-fixes';
+import { getAvSyncOffsetMs } from './media-stream';
 import { PersistentStream } from './persistent-session';
 import { selectViewers } from './viewers';
 
@@ -23,6 +25,8 @@ export interface StreamSettings {
     bitrateVideo: number;
     bitrateVideoMax: number;
     defaultStreamTimeout: number;
+    ffmpegProfile: FfmpegProfile;
+    ffmpegMediaProfile: FfmpegProfile;
 }
 
 export interface StreamResult {
@@ -44,6 +48,8 @@ let settings: StreamSettings = {
     bitrateVideo: 5000,
     bitrateVideoMax: 7500,
     defaultStreamTimeout: 10,
+    ffmpegProfile: 'default',
+    ffmpegMediaProfile: 'default',
 };
 setVideoPacerFloor(settings.bitrateVideoMax * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
 
@@ -511,6 +517,22 @@ export async function leaveVoiceChannel(): Promise<void> {
     }
 }
 
+async function resolveStreamEncoder(): Promise<VideoEncoderGetter> {
+    if (settings.disableTranscode) {
+        return defaultSoftwareEncoder();
+    }
+    try {
+        return (await resolveVideoEncoder()).encoder;
+    } catch (error) {
+        logger.warn(
+            `Encoder selection failed, using default software encoder: ${
+                error instanceof Error ? error.message : String(error)
+            }`
+        );
+        return defaultSoftwareEncoder();
+    }
+}
+
 /**
  * Starts streaming a source into the current voice channel.
  *
@@ -533,10 +555,21 @@ export async function startStreaming(
     logger.info('Stopping any possible existing stream');
     await stopStreaming();
 
-    const encoder = Encoders.software({
-        x264: { preset: 'veryfast' },
-        x265: { preset: 'veryfast' },
+    const encoder = await resolveStreamEncoder();
+    const profileOptions = resolveFfmpegProfileOptions(
+        settings.ffmpegProfile,
+        'iptv',
+        { minimizeLatency: settings.minimizeLatency }
+    );
+    const streamUrl = await resolveHlsPlaybackUrl(channelEntry.url, {
+        headers: options.headers,
+        timeoutMs: HLS_FETCH_TIMEOUT_MS,
+        maxBytes: HLS_MAX_PLAYLIST_BYTES,
     });
+    const inputOptions = filterFfmpegOptionsForUrl(
+        [...profileOptions.inputOptions, ...(options.inputOptions ?? [])],
+        streamUrl
+    );
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -545,17 +578,18 @@ export async function startStreaming(
     logger.info(`Streaming channel: ${channelEntry.tvg_name ?? 'unknown'}.`);
 
     try {
-        return await session.start(channelEntry.url, {
+        return await session.start(streamUrl, {
             noTranscoding: settings.disableTranscode,
             bitrateVideo: settings.bitrateVideo,
             bitrateVideoMax: settings.bitrateVideoMax,
             encoder,
-            // The library's minimizeLatency passes an invalid `-flags lowdelay`.
-            inputOptions: [
-                ...(settings.minimizeLatency ? LOW_LATENCY_INPUT_OPTIONS : []),
-                ...(options.inputOptions ?? []),
-            ],
+            // Legacy minimizeLatency is applied only to the default IPTV
+            // profile; explicit profiles win. The library's own
+            // minimizeLatency flag would pass an invalid `-flags lowdelay`.
+            inputOptions,
+            outputOptions: profileOptions.outputOptions,
             headers: options.headers ?? {},
+            avSyncMs: getAvSyncOffsetMs(process.env),
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -583,7 +617,20 @@ export async function startStreaming(
  */
 export async function startMediaStreaming(
     channelEntry: ChannelEntry,
-    options: { inputOptions?: string[]; headers?: Record<string, string>; maxHeight?: number } = {}
+    options: {
+        inputOptions?: string[];
+        headers?: Record<string, string>;
+        maxHeight?: number;
+        /**
+         * Media-only stall watchdog. When provided, calls this callback with
+         * the stalled duration if video makes no progress for
+         * `stallTimeoutMs` while active and not paused. Return false or reject
+         * to rearm for another attempt. Omit to disable.
+         */
+        onStall?: (info: { stalledMs: number }) => void | boolean | Promise<void | boolean>;
+        /** Timeout in milliseconds for `onStall`. Defaults to 30000. */
+        stallTimeoutMs?: number;
+    } = {}
 ): Promise<StreamResult> {
     if (!streamer.client.isReady()) {
         logger.error('Streamer client is not logged in');
@@ -594,10 +641,12 @@ export async function startMediaStreaming(
     logger.info('Stopping any possible existing stream');
     await stopStreaming();
 
-    const encoder = Encoders.software({
-        x264: { preset: 'veryfast' },
-        x265: { preset: 'veryfast' },
-    });
+    const encoder = await resolveStreamEncoder();
+    const profileOptions = resolveFfmpegProfileOptions(settings.ffmpegMediaProfile, 'media');
+    const inputOptions = filterFfmpegOptionsForUrl(
+        [...profileOptions.inputOptions, ...(options.inputOptions ?? [])],
+        channelEntry.url
+    );
     const session = new PersistentStream(streamer);
     persistentStream = session;
     currentChannelEntry = channelEntry;
@@ -614,11 +663,16 @@ export async function startMediaStreaming(
             // input flags force `low_delay` on sources that can contain
             // B-frames, and reading with `-re` leaves the demuxer without the
             // read-ahead that absorbs provider jitter. Both show up as a
-            // frozen picture while audio keeps playing.
-            inputOptions: options.inputOptions ?? [],
+            // frozen picture while audio keeps playing. The media profile
+            // options are filtered to provider-safe flags for the same reason.
+            inputOptions,
+            outputOptions: profileOptions.outputOptions,
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight ? buildScaleFilter(options.maxHeight) : undefined,
+            avSyncMs: getAvSyncOffsetMs(process.env),
+            onStall: options.onStall,
+            stallTimeoutMs: options.stallTimeoutMs,
         });
     } catch (error) {
         const message = String(error);

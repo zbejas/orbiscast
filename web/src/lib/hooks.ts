@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useState } from 'react';
 import type {
     ChannelDto,
+    ChannelGroupVisibilityDto,
     DiscordStatusDto,
     GuildDto,
     MediaHistoryDto,
@@ -12,7 +13,8 @@ import type {
     SetupStatusDto,
     SourceDto,
 } from '@shared/types';
-import { api } from './api';
+import type { VoiceRoutesDto } from '@shared/voice-routes';
+import { ApiError, api } from './api';
 import { mockApi } from './mock';
 import type {
     AuthSession,
@@ -39,7 +41,9 @@ export const qk = {
     sources: ['sources'] as const,
     channelsAll: ['channels'] as const,
     channels: (query: ChannelQuery) => ['channels', query] as const,
-    guide: (day: string) => ['guide', day] as const,
+    groupVisibilityAll: ['channels', 'group-visibility'] as const,
+    groupVisibility: (sourceId: number | 'all') => ['channels', 'group-visibility', sourceId] as const,
+    guide: (day: string, timeZone?: string) => ['guide', day, timeZone ?? ''] as const,
     logs: (level: string, search: string, limit: number) => ['logs', level, search, limit] as const,
     mediaSources: ['media', 'sources'] as const,
     mediaLibraries: (sourceId: number) => ['media', 'libraries', sourceId] as const,
@@ -91,9 +95,134 @@ export function useChannels(query: ChannelQuery) {
     });
 }
 
-export function useGuide(day: string) {
+const API_BASE = '/api';
+
+async function requestApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set('accept', 'application/json');
+    if (init.body !== undefined && !headers.has('content-type')) {
+        headers.set('content-type', 'application/json');
+    }
+    const response = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        credentials: 'include',
+        headers,
+    });
+    if (response.status === 204) {
+        return undefined as T;
+    }
+    const text = await response.text();
+    let body: unknown = null;
+    if (text.length > 0) {
+        try {
+            body = JSON.parse(text);
+        } catch {
+            body = null;
+        }
+    }
+    if (!response.ok) {
+        const errorBody = (body ?? {}) as {
+            error?: { code?: string; message?: string; details?: unknown };
+        };
+        throw new ApiError(
+            response.status,
+            errorBody.error?.code ?? 'request_failed',
+            errorBody.error?.message ?? `Request failed with status ${response.status}.`,
+            errorBody.error?.details
+        );
+    }
+    return body as T;
+}
+
+export function useGroupVisibility(sourceId: number | 'all' = 'all') {
+    return useQuery<ChannelGroupVisibilityDto[]>({
+        queryKey: qk.groupVisibility(sourceId),
+        queryFn: () =>
+            USE_MOCK
+                ? Promise.resolve([])
+                : requestApi<ChannelGroupVisibilityDto[]>(
+                      `/channels/group-visibility${
+                          sourceId === 'all' ? '' : `?sourceId=${sourceId}`
+                      }`
+                  ),
+        staleTime: 5_000,
+    });
+}
+
+export function useSetGroupVisibility() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (input: { sourceId: number; group: string; visible: boolean }) =>
+            USE_MOCK
+                ? Promise.resolve({ updated: 0, group: null as ChannelGroupVisibilityDto | null })
+                : requestApi<{ updated: number; group: ChannelGroupVisibilityDto | null }>(
+                      '/channels/group-visibility',
+                      {
+                          method: 'PATCH',
+                          body: JSON.stringify(input),
+                      }
+                  ),
+        onMutate: async ({ sourceId, group, visible }) => {
+            await client.cancelQueries({ queryKey: qk.channelsAll });
+            const snapshots = client.getQueriesData<ChannelGroupVisibilityDto[]>({
+                queryKey: qk.groupVisibilityAll,
+            });
+            client.setQueriesData<ChannelGroupVisibilityDto[]>(
+                { queryKey: qk.groupVisibilityAll },
+                (current) => {
+                    if (!current) return current;
+                    return current.map((entry) =>
+                        entry.sourceId === sourceId && entry.group === group
+                            ? {
+                                  ...entry,
+                                  visible,
+                                  visibleCount: visible ? entry.channelCount : 0,
+                              }
+                            : entry
+                    );
+                }
+            );
+            return { snapshots };
+        },
+        onError: (_error, _variables, context) => {
+            for (const [key, data] of context?.snapshots ?? []) {
+                client.setQueryData(key, data);
+            }
+        },
+        onSettled: () => {
+            client.invalidateQueries({ queryKey: qk.channelsAll });
+            client.invalidateQueries({ queryKey: qk.sources });
+            client.invalidateQueries({ queryKey: ['guide'] });
+        },
+    });
+}
+
+export function usePlayIptv() {
+    const client = useQueryClient();
+    return useMutation<{ ok: boolean; message: string }, Error, {
+        channelId: number;
+        guildId: string;
+        voiceChannelId?: string;
+    }>({
+        mutationFn: (input) =>
+            USE_MOCK
+                ? Promise.resolve({ ok: true, message: 'Mock playback started' })
+                : requestApi<{ ok: boolean; message: string }>('/playback/iptv', {
+                      method: 'POST',
+                      body: JSON.stringify(input),
+                  }),
+        onSuccess: (result) => {
+            if (result.ok) {
+                client.invalidateQueries({ queryKey: qk.playback });
+                client.invalidateQueries({ queryKey: qk.sources });
+            }
+        },
+    });
+}
+
+export function useGuide(day: string, timeZone?: string) {
     return useQuery({
-        queryKey: qk.guide(day),
+        queryKey: qk.guide(day, timeZone),
         queryFn: source(
             () => mockApi.getGuide(day),
             () => api.guide.get(day)
@@ -328,6 +457,20 @@ export function useUpdatePlaybackPreferences() {
             api.settings.updatePlayback(playback),
         onSuccess: (settings) => {
             client.setQueryData(qk.settings, settings);
+            client.invalidateQueries({ queryKey: ['guide'] });
+        },
+    });
+}
+
+export function useUpdateAnnouncements() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (announcements: Partial<SettingsDto['announcements']>) =>
+            USE_MOCK
+                ? mockApi.updateAnnouncements(announcements)
+                : api.settings.updateAnnouncements(announcements),
+        onSuccess: (settings) => {
+            client.setQueryData(qk.settings, settings);
         },
     });
 }
@@ -421,6 +564,7 @@ export function useUpdateSettings() {
             client.invalidateQueries({ queryKey: qk.mediaSources });
             client.invalidateQueries({ queryKey: qk.playback });
             client.invalidateQueries({ queryKey: qk.authConfig });
+            client.invalidateQueries({ queryKey: ['guide'] });
         },
     });
 }
@@ -817,6 +961,36 @@ export function useSetGuildRoles() {
                     ...current,
                     guilds: current.guilds.map((guild) =>
                         guild.id === guildId ? { ...guild, allowedRoleIds: roleIds } : guild
+                    ),
+                };
+            });
+            return { previous };
+        },
+        onError: (_error, _variables, context) => {
+            if (context?.previous) client.setQueryData(qk.discord, context.previous);
+        },
+        onSettled: () => {
+            client.invalidateQueries({ queryKey: qk.discord });
+        },
+    });
+}
+
+export function useSetGuildVoiceRoutes() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ guildId, routes }: { guildId: string; routes: VoiceRoutesDto }) =>
+            USE_MOCK
+                ? mockApi.setGuildVoiceRoutes(guildId, routes)
+                : api.discord.setVoiceRoutes(guildId, routes),
+        onMutate: async ({ guildId, routes }) => {
+            await client.cancelQueries({ queryKey: qk.discord });
+            const previous = client.getQueryData<DiscordStatusDto>(qk.discord);
+            client.setQueryData<DiscordStatusDto>(qk.discord, (current) => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    guilds: current.guilds.map((guild) =>
+                        guild.id === guildId ? { ...guild, voiceRoutes: routes } : guild
                     ),
                 };
             });

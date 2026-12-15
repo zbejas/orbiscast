@@ -6,11 +6,11 @@ Subsystem documentation for OrbisCast. The root [README](../README.md) is the us
 
 | Folder | Covers |
 |---|---|
-| [webui.md](webui.md) | Express API, React WebUI, auth, SSE, and browser testing |
-| [media.md](media.md) | Plex and Jellyfin sources, providers, transcode proxy, subtitles, placeholder, queue, and resume history |
-| [iptv.md](iptv.md) | Paired sources, channel sync, visibility, EPG, and refresh |
+| [webui.md](webui.md) | Express API, React WebUI, signed public assets, Discord routing and commands, auth, SSE, and browser testing |
+| [media.md](media.md) | Plex, Jellyfin, and Emby sources, providers, transcode proxy, subtitles, audio selection, upstream diagnostics, stall recovery, placeholder, queue, and resume history |
+| [iptv.md](iptv.md) | Paired sources, channel sync, group visibility, parser behavior, timezone-aware guide data, and refresh |
 | [database.md](database.md) | SQLite schema, migrations, settings rows, and auth tables |
-| [operations.md](operations.md) | Data directory, keys, admin CLI, Docker, logs, and recovery |
+| [operations.md](operations.md) | Data directory, environment overrides, public asset proxy and public URL, keys, admin CLI, Docker, logs, and recovery |
 
 ## Reading paths
 
@@ -20,6 +20,7 @@ Subsystem documentation for OrbisCast. The root [README](../README.md) is the us
 | Debugging playback | [media.md](media.md) -> [operations.md](operations.md) |
 | Debugging IPTV or the guide | [iptv.md](iptv.md) -> [database.md](database.md) |
 | Changing the schema | [database.md](database.md) -> [iptv.md](iptv.md) -> [media.md](media.md) |
+| Debugging Discord routing, commands, or embeds | [webui.md](webui.md) -> [operations.md](operations.md) |
 | Deploying or recovering | [operations.md](operations.md) |
 
 ## Writing docs

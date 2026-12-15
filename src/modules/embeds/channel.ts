@@ -1,5 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { BaseEmbedProcessor } from './base';
+import { resolveChannelLogoUrl } from './images';
 import type { EmbedOptions, EmbedResult } from './types';
 import type { ChannelEntry } from '../../interfaces/iptv';
 
@@ -33,8 +34,9 @@ export class ChannelEmbedProcessor extends BaseEmbedProcessor<ChannelEntry> {
             .setColor(color as any)
             .setTimestamp();
 
-        if (channel.tvg_logo && !channel.tvg_logo.startsWith('http://')) {
-            embed.setThumbnail(channel.tvg_logo);
+        const logoUrl = resolveChannelLogoUrl(channel, options);
+        if (logoUrl) {
+            embed.setThumbnail(logoUrl);
         }
 
         embed.addFields(

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
+import express from 'express';
 import request from 'supertest';
 import { openDatabase, runMigrations, type DatabaseConnection } from '../../src/modules/database/client';
 import { loadOrCreateKeys } from '../../src/utils/crypto';
@@ -13,16 +14,38 @@ import { DiscordService } from '../../src/modules/discord/service';
 import { MediaService } from '../../src/modules/media/service';
 import { createAuthAdapter } from '../../src/web/auth';
 import { createApp } from '../../src/web/app';
+import { proxyRemoteImageForApi } from '../../src/web/public-assets';
+import { MAX_IMAGE_BYTES } from '../../src/modules/assets';
 import {
     createMediaSource,
+    getGuildSettings,
+    queryProgrammes,
     replaceSourceChannels,
     replaceSourceProgrammes,
     upsertMediaHistory,
 } from '../../src/modules/database/repo';
 
+const PNG_BYTES = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+function binaryParser(
+    res: NodeJS.ReadableStream,
+    callback: (error: Error | null, body: Buffer) => void
+): void {
+    const chunks: Buffer[] = [];
+    res.on('data', (chunk: Buffer | string) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    res.on('end', () => callback(null, Buffer.concat(chunks)));
+    res.on('error', error => callback(error, Buffer.alloc(0)));
+}
+
 let dir: string;
 let connection: DatabaseConnection;
 let settings: SettingsService;
+let playback: PlaybackEngine;
+let media: MediaService;
 let app: ReturnType<typeof createApp>;
 
 beforeEach(() => {
@@ -35,8 +58,8 @@ beforeEach(() => {
     settings.init();
 
     const iptv = new IptvService(connection.db, settings, events);
-    const playback = new PlaybackEngine(connection.db, settings, events);
-    const media = new MediaService(connection.db, settings, playback, events, dir);
+    playback = new PlaybackEngine(connection.db, settings, events);
+    media = new MediaService(connection.db, settings, playback, events, dir);
     playback.setMediaProvider(media);
     const discord = new DiscordService(connection.db, settings, playback, iptv, events);
     const auth = createAuthAdapter({ db: connection.db, settings });
@@ -73,6 +96,10 @@ describe('API', () => {
         expect(playback.body.viewers).toBe(0);
         expect(playback.body.watching).toEqual([]);
         expect(setup.body.authEnabled).toBe(false);
+
+        const missingAsset = await request(app).get('/embed/assets/not-a-token').expect(404);
+        expect(missingAsset.headers['content-type']).toContain('text/plain');
+        expect(missingAsset.text).not.toContain('<html');
     });
 
     it('reports Discord invite state and refuses a streamer join while offline', async () => {
@@ -174,6 +201,56 @@ describe('API', () => {
         expect(groups.body.groups).toEqual(['News', 'Sports']);
     });
 
+    it('lists and toggles group visibility through the API', async () => {
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Groups', playlistUrl: 'http://example.com/groups.m3u' })
+            .expect(201);
+
+        replaceSourceChannels(connection.db, source.body.id, [
+            { stableKey: 'n1', tvgId: 'n1', name: 'News One', streamUrl: 'http://example.com/n1', groupTitle: 'News' },
+            { stableKey: 'n2', tvgId: 'n2', name: 'News Two', streamUrl: 'http://example.com/n2', groupTitle: 'News' },
+            { stableKey: 's1', tvgId: 's1', name: 'Sport One', streamUrl: 'http://example.com/s1', groupTitle: 'Sports' },
+        ]);
+
+        const initial = await request(app)
+            .get(`/api/channels/group-visibility?sourceId=${source.body.id}`)
+            .expect(200);
+        expect(initial.body).toHaveLength(2);
+        expect(initial.body.find((entry: { group: string }) => entry.group === 'News')).toMatchObject({
+            sourceId: source.body.id,
+            sourceName: 'Groups',
+            group: 'News',
+            visible: null,
+            channelCount: 2,
+            visibleCount: 0,
+        });
+
+        const toggled = await request(app)
+            .patch('/api/channels/group-visibility')
+            .send({ sourceId: source.body.id, group: 'News', visible: true })
+            .expect(200);
+        expect(toggled.body.updated).toBe(2);
+        expect(toggled.body.group).toMatchObject({
+            group: 'News',
+            visible: true,
+            channelCount: 2,
+            visibleCount: 2,
+        });
+
+        const visible = await request(app)
+            .get(`/api/channels?sourceId=${source.body.id}&visibility=visible`)
+            .expect(200);
+        expect(visible.body.total).toBe(2);
+        expect(visible.body.items.every((item: { group: string; visible: boolean }) => item.group === 'News' && item.visible)).toBe(true);
+
+        const missing = await request(app)
+            .patch('/api/channels/group-visibility')
+            .send({ sourceId: 9999, group: 'News', visible: false })
+            .expect(404);
+        expect(missing.body.error.code).toBe('not_found');
+    });
+
     it('serves a day of guide data in milliseconds', async () => {
         const source = await request(app)
             .post('/api/sources')
@@ -220,6 +297,218 @@ describe('API', () => {
             title: 'Midday News',
             start: start * 1000,
             stop: (start + 3600) * 1000,
+            icon: null,
+            image: null,
+        });
+    });
+
+    it('uses the configured timezone for guide day boundaries and includes artwork', async () => {
+        await request(app)
+            .patch('/api/settings')
+            .send({ ui: { timezone: 'America/New_York' } })
+            .expect(200);
+
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Timezone Guide', playlistUrl: 'http://example.com/tz.m3u' })
+            .expect(201);
+
+        replaceSourceChannels(connection.db, source.body.id, [
+            {
+                stableKey: 'alpha',
+                tvgId: 'alpha',
+                name: 'Alpha',
+                streamUrl: 'http://example.com/alpha',
+                groupTitle: 'News',
+            },
+        ]);
+        const channels = await request(app).get('/api/channels').expect(200);
+        await request(app)
+            .patch('/api/channels/visibility')
+            .send({ ids: [channels.body.items[0].id], visible: true })
+            .expect(200);
+
+        const day = '2026-03-08';
+        const start = Math.floor(new Date('2026-03-08T16:00:00Z').getTime() / 1000);
+        replaceSourceProgrammes(connection.db, source.body.id, [
+            {
+                channelTvgId: 'alpha',
+                start: '20260308120000 -0400',
+                stop: '20260308130000 -0400',
+                startTimestamp: start,
+                stopTimestamp: start + 3600,
+                title: 'Spring News',
+                description: 'DST day programme',
+                category: 'News / Weather',
+                icon: 'http://example.com/icon.png',
+                image: 'http://example.com/image.jpg',
+            },
+        ]);
+
+        const guide = await request(app).get(`/api/guide?day=${day}`).expect(200);
+        expect(guide.body.dayStart).toBe(Date.parse('2026-03-08T05:00:00Z'));
+        expect(guide.body.dayEnd).toBe(Date.parse('2026-03-09T04:00:00Z'));
+        expect(guide.body.programmes).toHaveLength(1);
+        expect(guide.body.programmes[0]).toMatchObject({
+            title: 'Spring News',
+            category: 'News / Weather',
+            icon: expect.stringMatching(/^\/api\/guide\/programmes\/\d+\/artwork$/),
+            image: expect.stringMatching(/^\/api\/guide\/programmes\/\d+\/artwork$/),
+        });
+
+        const invalidDay = await request(app).get('/api/guide?day=2026-02-30').expect(400);
+        expect(invalidDay.body.error.code).toBe('invalid_day');
+    });
+
+    it('proxies channel logos and programme artwork through the safe image pipeline', async () => {
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Logos', playlistUrl: 'http://example.com/logos.m3u' })
+            .expect(201);
+
+        replaceSourceChannels(connection.db, source.body.id, [
+            {
+                stableKey: 'private-logo',
+                tvgId: 'private-logo',
+                name: 'Private Logo',
+                logo: 'http://169.254.169.254/latest/meta-data/',
+                streamUrl: 'http://example.com/private',
+            },
+            {
+                stableKey: 'mapped-logo',
+                tvgId: 'mapped-logo',
+                name: 'Mapped Logo',
+                logo: 'http://[::ffff:127.0.0.1]/logo.png',
+                streamUrl: 'http://example.com/mapped',
+            },
+            {
+                stableKey: 'no-logo',
+                tvgId: 'no-logo',
+                name: 'No Logo',
+                streamUrl: 'http://example.com/nologo',
+            },
+        ]);
+        const channels = await request(app).get('/api/channels').expect(200);
+        const byName = new Map<string, number>(
+            (channels.body.items as { id: number; name: string }[]).map(item => [item.name, item.id])
+        );
+
+        const privateLogo = await request(app)
+            .get(`/api/channels/${byName.get('Private Logo')}/logo`)
+            .expect(404);
+        expect(privateLogo.body).toEqual({
+            error: { code: 'not_found', message: 'No image is available' },
+        });
+        const mappedLogo = await request(app)
+            .get(`/api/channels/${byName.get('Mapped Logo')}/logo`)
+            .expect(404);
+        expect(mappedLogo.body.error.code).toBe('not_found');
+        const missingLogo = await request(app)
+            .get(`/api/channels/${byName.get('No Logo')}/logo`)
+            .expect(404);
+        expect(missingLogo.body).toEqual({
+            error: { code: 'not_found', message: 'No image is available' },
+        });
+        const missingChannel = await request(app).get('/api/channels/99999/logo').expect(404);
+        expect(missingChannel.body.error.code).toBe('not_found');
+
+        const now = Math.floor(Date.now() / 1000);
+        replaceSourceProgrammes(connection.db, source.body.id, [
+            {
+                channelTvgId: 'private-logo',
+                start: '20260101120000 +0000',
+                stop: '20260101130000 +0000',
+                startTimestamp: now,
+                stopTimestamp: now + 3600,
+                title: 'Artwork Show',
+                description: '',
+                category: 'News',
+                icon: 'http://[::ffff:10.0.0.1]/icon.png',
+            },
+        ]);
+        const programmes = queryProgrammes(connection.db, {
+            start: now - 60,
+            end: now + 7200,
+            channelTvgIds: ['private-logo'],
+        });
+        const programmeId = programmes[0]?.id;
+        expect(programmeId).toBeDefined();
+        const artwork = await request(app)
+            .get(`/api/guide/programmes/${programmeId}/artwork`)
+            .expect(404);
+        expect(artwork.body).toEqual({
+            error: { code: 'not_found', message: 'No image is available' },
+        });
+        const missingProgramme = await request(app)
+            .get('/api/guide/programmes/99999/artwork')
+            .expect(404);
+        expect(missingProgramme.body).toEqual({
+            error: { code: 'not_found', message: 'Programme not found' },
+        });
+    });
+
+    it('serves safe remote images through the API helper and rejects SVG and oversized responses', async () => {
+        const safePngFetch = vi.fn(async () =>
+            new Response(PNG_BYTES, {
+                status: 200,
+                headers: { 'content-type': 'image/png' },
+            })
+        );
+        const appFor = (fetchImpl: typeof fetch) => {
+            const custom = express();
+            custom.get('/image', async (req, res) => {
+                await proxyRemoteImageForApi(req, res, 'https://images.example.com/logo.png', {
+                    fetchImpl,
+                    resolveHostname: async () => [{ address: '93.184.216.34' }],
+                });
+            });
+            return custom;
+        };
+
+        const safe = await request(appFor(safePngFetch as unknown as typeof fetch))
+            .get('/image')
+            .buffer(true)
+            .parse(binaryParser)
+            .expect(200);
+        expect(safe.headers['content-type']).toContain('image/png');
+        expect(safe.headers['cache-control']).toBe('private, max-age=86400');
+        expect(safe.headers['x-content-type-options']).toBe('nosniff');
+        expect(safe.body.equals(PNG_BYTES)).toBe(true);
+
+        const svgFetch = vi.fn(async () =>
+            new Response('<svg></svg>', {
+                status: 200,
+                headers: { 'content-type': 'image/svg+xml' },
+            })
+        );
+        const svg = await request(appFor(svgFetch as unknown as typeof fetch))
+            .get('/image')
+            .expect(502);
+        expect(svg.body).toEqual({
+            error: { code: 'invalid_image', message: 'Remote content is not an image' },
+        });
+
+        const oversizedFetch = vi.fn(async () =>
+            new Response(Buffer.alloc(MAX_IMAGE_BYTES + 1), {
+                status: 200,
+                headers: { 'content-type': 'image/png' },
+            })
+        );
+        const oversized = await request(appFor(oversizedFetch as unknown as typeof fetch))
+            .get('/image')
+            .expect(502);
+        expect(oversized.body).toEqual({
+            error: { code: 'image_too_large', message: 'Image exceeds the size limit' },
+        });
+
+        const failingFetch = vi.fn(async () => {
+            throw new Error('network unavailable');
+        });
+        const failed = await request(appFor(failingFetch as unknown as typeof fetch))
+            .get('/image')
+            .expect(502);
+        expect(failed.body).toEqual({
+            error: { code: 'image_fetch_failed', message: 'Image could not be fetched' },
         });
     });
 
@@ -281,13 +570,190 @@ describe('API', () => {
             .send({
                 stream: { bitrateVideo: 9000 },
                 playback: { autoplayNextEpisode: true },
+                announcements: { enabled: true, channelId: '123456789012345678' },
                 ui: { logLevel: 'debug' },
             })
             .expect(200);
 
         expect(updated.body.stream.bitrateVideo).toBe(9000);
         expect(updated.body.playback.autoplayNextEpisode).toBe(true);
+        expect(updated.body.announcements).toEqual({
+            enabled: true,
+            channelId: '123456789012345678',
+        });
         expect(updated.body.logLevel).toBe('debug');
+    });
+
+    it('validates and stores guild voice routes without touching roles', async () => {
+        const initial = await request(app)
+            .patch('/api/discord/guilds/guild-voice/settings')
+            .send({ allowedRoleIds: ['role-1'], enabled: false })
+            .expect(200);
+        expect(initial.body.voiceRoutes).toEqual({});
+
+        const saved = await request(app)
+            .put('/api/discord/guilds/guild-voice/voice-routes')
+            .send({
+                routes: {
+                    nfl: '111111111111111111',
+                    default: '999999999999999999',
+                },
+            })
+            .expect(200);
+        expect(saved.body).toEqual({
+            routes: {
+                nfl: '111111111111111111',
+                default: '999999999999999999',
+            },
+        });
+        expect(getGuildSettings(connection.db, 'guild-voice')).toEqual({
+            guildId: 'guild-voice',
+            allowedRoleIds: ['role-1'],
+            enabled: false,
+            voiceRoutes: {
+                nfl: '111111111111111111',
+                default: '999999999999999999',
+            },
+        });
+
+        await request(app)
+            .patch('/api/discord/guilds/guild-voice/settings')
+            .send({ allowedRoleIds: ['role-2'], enabled: true })
+            .expect(200);
+        expect(getGuildSettings(connection.db, 'guild-voice')).toMatchObject({
+            allowedRoleIds: ['role-2'],
+            enabled: true,
+            voiceRoutes: {
+                nfl: '111111111111111111',
+                default: '999999999999999999',
+            },
+        });
+
+        await request(app)
+            .put('/api/discord/guilds/guild-voice/voice-routes')
+            .send({ routes: { unknown: '123456789012345678' } })
+            .expect(400);
+        await request(app)
+            .put('/api/discord/guilds/guild-voice/voice-routes')
+            .send({ routes: { nfl: 'not-numeric' } })
+            .expect(400);
+        await request(app)
+            .put('/api/discord/guilds/guild-voice/voice-routes')
+            .send({ nfl: '123456789012345678' })
+            .expect(400);
+
+        const cleared = await request(app)
+            .put('/api/discord/guilds/guild-voice/voice-routes')
+            .send({ routes: {} })
+            .expect(200);
+        expect(cleared.body).toEqual({ routes: {} });
+        expect(getGuildSettings(connection.db, 'guild-voice')).toMatchObject({
+            allowedRoleIds: ['role-2'],
+            enabled: true,
+            voiceRoutes: {},
+        });
+    });
+
+    it('resolves automatic IPTV voice routes and keeps explicit channels', async () => {
+        const source = await request(app)
+            .post('/api/sources')
+            .send({ name: 'Routing', playlistUrl: 'http://example.com/routing.m3u' })
+            .expect(201);
+        replaceSourceChannels(connection.db, source.body.id, [
+            {
+                stableKey: 'sports',
+                tvgId: 'sports-1',
+                name: 'Sports One',
+                streamUrl: 'http://example.com/sports',
+                groupTitle: 'Sports',
+            },
+        ]);
+        const listed = await request(app).get('/api/channels').expect(200);
+        const channelId = listed.body.items[0].id as number;
+        await request(app)
+            .patch('/api/channels/visibility')
+            .send({ ids: [channelId], visible: true })
+            .expect(200);
+        const now = Math.floor(Date.now() / 1000);
+        replaceSourceProgrammes(connection.db, source.body.id, [
+            {
+                channelTvgId: 'sports-1',
+                start: '20260101120000 +0000',
+                stop: '20260101130000 +0000',
+                startTimestamp: now - 60,
+                stopTimestamp: now + 3600,
+                title: 'NBA: Lakers at Celtics',
+                description: 'Live basketball',
+                category: 'Sports',
+            },
+        ]);
+        await request(app)
+            .put('/api/discord/guilds/guild-auto/voice-routes')
+            .send({
+                routes: {
+                    nba: '222222222222222222',
+                    default: '999999999999999999',
+                },
+            })
+            .expect(200);
+
+        const playSpy = vi
+            .spyOn(playback, 'playIptv')
+            .mockResolvedValue({ ok: true, message: 'Streaming Sports One' });
+
+        const automatic = await request(app)
+            .post('/api/playback/iptv')
+            .send({ guildId: 'guild-auto', channelId })
+            .expect(200);
+        expect(automatic.body.ok).toBe(true);
+        expect(playSpy).toHaveBeenLastCalledWith(
+            expect.objectContaining({ id: channelId, name: 'Sports One' }),
+            { guildId: 'guild-auto', voiceChannelId: '222222222222222222' }
+        );
+
+        await request(app)
+            .post('/api/playback/iptv')
+            .send({ guildId: 'guild-auto', channelId, voiceChannelId: 'auto' })
+            .expect(200);
+        expect(playSpy).toHaveBeenLastCalledWith(
+            expect.anything(),
+            { guildId: 'guild-auto', voiceChannelId: '222222222222222222' }
+        );
+
+        await request(app)
+            .post('/api/playback/iptv')
+            .send({
+                guildId: 'guild-auto',
+                channelId,
+                voiceChannelId: 'manual-channel-id',
+            })
+            .expect(200);
+        expect(playSpy).toHaveBeenLastCalledWith(
+            expect.anything(),
+            { guildId: 'guild-auto', voiceChannelId: 'manual-channel-id' }
+        );
+
+        await request(app)
+            .put('/api/discord/guilds/guild-default/voice-routes')
+            .send({ routes: { default: '999999999999999999' } })
+            .expect(200);
+        await request(app)
+            .post('/api/playback/iptv')
+            .send({ guildId: 'guild-default', channelId })
+            .expect(200);
+        expect(playSpy).toHaveBeenLastCalledWith(
+            expect.anything(),
+            { guildId: 'guild-default', voiceChannelId: '999999999999999999' }
+        );
+
+        const callsBeforeMissing = playSpy.mock.calls.length;
+        const missing = await request(app)
+            .post('/api/playback/iptv')
+            .send({ guildId: 'guild-none', channelId, voiceChannelId: 'auto' })
+            .expect(409);
+        expect(missing.body.error.code).toBe('voice_route_not_configured');
+        expect(missing.body.error.message).toContain('voice route');
+        expect(playSpy.mock.calls.length).toBe(callsBeforeMissing);
     });
 
     it('remembers recent playback voice channels', async () => {
@@ -329,6 +795,7 @@ describe('API', () => {
             .expect(201);
 
         await request(app).get('/api/settings').expect(401);
+        await request(app).get('/embed/assets/not-a-token').expect(404);
 
         await agent
             .post('/api/auth/sign-in/username')
@@ -489,7 +956,7 @@ describe('API', () => {
             .post('/api/media/playback/subtitle')
             .send({ mode: 'off' })
             .expect(409);
-        expect(response.body.ok).toBe(false);
+        expect(response.body.error.code).toBe('subtitle_unavailable');
     });
 
     it('reports Discord token state without secrets', async () => {

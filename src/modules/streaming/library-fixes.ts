@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { getLogger } from '../../utils/logger';
+import { clampReconnectDelayOptions } from './ffmpeg';
 
 const logger = getLogger();
 
@@ -82,6 +83,7 @@ export function applyLibraryFixes(): Promise<void> {
             }
 
             guardVideoFrames(requireFromProject, distDir);
+            patchFfmpegInputOptions(requireFromProject);
 
             let buggy = false;
             try {
@@ -106,6 +108,43 @@ export function applyLibraryFixes(): Promise<void> {
         }
     })();
     return fixesPromise;
+}
+
+/**
+ * Clamps the streaming library's appended reconnect delay so profile values
+ * are not overridden by its 4294 second default. Patching the FFmpeg command
+ * builder keeps the library's own command construction intact.
+ *
+ * @param requireFromProject - Require bound to the project root
+ */
+function patchFfmpegInputOptions(requireFromProject: NodeRequire): void {
+    try {
+        const module = requireFromProject('fluent-ffmpeg-simplified') as {
+            FFmpegCommand?: { prototype?: { inputOptions?: unknown } };
+        };
+        const proto = module.FFmpegCommand?.prototype;
+        if (
+            !proto ||
+            typeof proto.inputOptions !== 'function' ||
+            (proto.inputOptions as { __orbiscastReconnectPatched?: boolean })
+                .__orbiscastReconnectPatched
+        ) {
+            return;
+        }
+        const original = proto.inputOptions as (...args: unknown[]) => unknown;
+        const patched = function (this: unknown, ...args: unknown[]) {
+            const flat = args
+                .flat(Infinity)
+                .filter((value): value is string => typeof value === 'string');
+            const rewritten = clampReconnectDelayOptions(flat);
+            return original.apply(this, rewritten);
+        };
+        (patched as { __orbiscastReconnectPatched?: boolean })
+            .__orbiscastReconnectPatched = true;
+        proto.inputOptions = patched;
+    } catch (error) {
+        logger.warn(`Could not patch FFmpeg reconnect delay handling: ${error}`);
+    }
 }
 
 /**

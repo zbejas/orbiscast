@@ -1,3 +1,5 @@
+import type { FfmpegProfile } from '../../shared/types';
+
 /**
  * Valid low-latency input options. The streaming library's `minimizeLatency`
  * passes `-flags lowdelay`, which FFmpeg rejects (the decoder constant is
@@ -33,6 +35,286 @@ export const KEYFRAME_OPTIONS = [
     '-force_key_frames',
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,
 ];
+
+/** Generic reconnect options understood by FFmpeg's HTTP(S) protocol. */
+const RECONNECT_INPUT_OPTIONS = [
+    '-reconnect',
+    '1',
+    '-reconnect_at_eof',
+    '1',
+    '-reconnect_streamed',
+    '1',
+];
+
+const HTTP_ONLY_INPUT_OPTIONS = new Set([
+    '-reconnect',
+    '-reconnect_at_eof',
+    '-reconnect_streamed',
+    '-reconnect_delay_max',
+]);
+
+/**
+ * Clamps excessive reconnect delays in FFmpeg input option lists. The
+ * streaming library appends its own `-reconnect_delay_max 4294` after custom
+ * input options, so a later large value would override the profile's delay.
+ *
+ * @param args - Input option tokens, possibly flag/value pairs or combined
+ * @param maxDelaySeconds - Largest delay kept; larger values become fallback
+ * @param fallbackSeconds - Replacement delay for excessive values
+ * @returns Rewritten option tokens
+ */
+export function clampReconnectDelayOptions(
+    args: readonly string[],
+    maxDelaySeconds = 30,
+    fallbackSeconds = 5
+): string[] {
+    const output: string[] = [];
+    for (let index = 0; index < args.length; index++) {
+        const current = args[index];
+        if (current === undefined) continue;
+        const trimmed = current.trim();
+        if (trimmed === '-reconnect_delay_max') {
+            output.push(current);
+            const next = args[index + 1];
+            if (next !== undefined && /^\d+$/.test(next.trim())) {
+                const value = Number.parseInt(next.trim(), 10);
+                output.push(value > maxDelaySeconds ? String(fallbackSeconds) : next);
+                index++;
+            }
+            continue;
+        }
+        const combined = /^(\s*-reconnect_delay_max\s+)(\d+)(\s*)$/.exec(current);
+        if (combined) {
+            const value = Number.parseInt(combined[2] ?? '0', 10);
+            output.push(
+                value > maxDelaySeconds
+                    ? `${combined[1]}${fallbackSeconds}${combined[3]}`
+                    : current
+            );
+            continue;
+        }
+        output.push(current);
+    }
+    return output;
+}
+
+export interface FfmpegProfileOptions {
+    /** Live/IPTV input options applied before `-i`. */
+    inputOptions: string[];
+    /** Provider-safe on-demand input options. Never contains `-re` or live low-latency flags. */
+    mediaInputOptions: string[];
+    /** Generic output/mux options applied when building the Discord NUT stream. */
+    outputOptions: string[];
+}
+
+/**
+ * Per-profile FFmpeg options. IPTV profiles are allowed to tune network and
+ * live-stream behavior; on-demand media has a separate provider-safe list so
+ * the library's input read-ahead and B-frame handling stay intact.
+ *
+ * None of these options use `-af` or `-filter:a`, because the streaming
+ * library owns the `volume` and `azmq` audio filter chain.
+ */
+export const FFMPEG_PROFILE_PRESETS: Record<FfmpegProfile, FfmpegProfileOptions> = {
+    default: {
+        inputOptions: [],
+        mediaInputOptions: [],
+        outputOptions: [],
+    },
+    smooth: {
+        inputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-analyzeduration',
+            '5000000',
+            '-probesize',
+            '5000000',
+            '-max_delay',
+            '500000',
+        ],
+        mediaInputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-analyzeduration',
+            '5000000',
+            '-probesize',
+            '5000000',
+        ],
+        outputOptions: ['-max_muxing_queue_size', '1024'],
+    },
+    'low-latency': {
+        inputOptions: [...LOW_LATENCY_INPUT_OPTIONS],
+        // On-demand provider streams contain B-frames and rely on FFmpeg's
+        // read-ahead. Low-latency input flags caused frozen video on media, so
+        // this profile keeps provider buffering untouched.
+        mediaInputOptions: [],
+        outputOptions: [],
+    },
+    quality: {
+        inputOptions: [
+            '-fflags',
+            '+genpts',
+            '-analyzeduration',
+            '10000000',
+            '-probesize',
+            '10000000',
+        ],
+        mediaInputOptions: [
+            '-fflags',
+            '+genpts',
+            '-analyzeduration',
+            '10000000',
+            '-probesize',
+            '10000000',
+        ],
+        outputOptions: ['-max_muxing_queue_size', '1024'],
+    },
+    'iptv-resilience': {
+        inputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-err_detect',
+            'ignore_err',
+            '-analyzeduration',
+            '15000000',
+            '-probesize',
+            '15000000',
+            ...RECONNECT_INPUT_OPTIONS,
+            '-reconnect_delay_max',
+            '10',
+            '-rw_timeout',
+            '15000000',
+            '-max_delay',
+            '1000000',
+        ],
+        mediaInputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-err_detect',
+            'ignore_err',
+            '-analyzeduration',
+            '15000000',
+            '-probesize',
+            '15000000',
+            '-rw_timeout',
+            '15000000',
+        ],
+        outputOptions: ['-max_muxing_queue_size', '1024'],
+    },
+    recommended: {
+        inputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-analyzeduration',
+            '5000000',
+            '-probesize',
+            '5000000',
+            ...RECONNECT_INPUT_OPTIONS,
+            '-reconnect_delay_max',
+            '5',
+            '-rw_timeout',
+            '10000000',
+            '-max_delay',
+            '500000',
+        ],
+        mediaInputOptions: [
+            '-fflags',
+            '+genpts+discardcorrupt',
+            '-analyzeduration',
+            '5000000',
+            '-probesize',
+            '5000000',
+            '-rw_timeout',
+            '10000000',
+        ],
+        outputOptions: ['-max_muxing_queue_size', '1024'],
+    },
+};
+
+function cloneProfileOptions(options: FfmpegProfileOptions): FfmpegProfileOptions {
+    return {
+        inputOptions: [...options.inputOptions],
+        mediaInputOptions: [...options.mediaInputOptions],
+        outputOptions: [...options.outputOptions],
+    };
+}
+
+/**
+ * Returns a copy of the configured options for a profile. Unknown profiles fall
+ * back to `default` so a stale settings row cannot break playback.
+ *
+ * @param profile - Profile name from settings
+ * @returns Cloned profile option lists
+ */
+export function getFfmpegProfileOptions(profile: FfmpegProfile | undefined): FfmpegProfileOptions {
+    const preset =
+        profile && Object.hasOwn(FFMPEG_PROFILE_PRESETS, profile)
+            ? FFMPEG_PROFILE_PRESETS[profile]
+            : FFMPEG_PROFILE_PRESETS.default;
+    return cloneProfileOptions(preset);
+}
+
+/**
+ * Resolves the options for a playback target.
+ *
+ * Legacy `minimizeLatency` compatibility: old installs defaulted
+ * `minimizeLatency` to true and had no profile field. When the IPTV profile is
+ * still `default` and `minimizeLatency` is true, the valid low-latency input
+ * options are kept so existing setups behave the same. An explicit profile
+ * wins over the legacy switch. On-demand media never receives the legacy
+ * low-latency flags.
+ *
+ * @param profile - Profile name from settings
+ * @param target - `iptv` for live playback, `media` for on-demand provider streams
+ * @param options - Legacy minimize latency switch
+ * @returns Input and output options for the target
+ */
+export function resolveFfmpegProfileOptions(
+    profile: FfmpegProfile | undefined,
+    target: 'iptv' | 'media',
+    options: { minimizeLatency?: boolean } = {}
+): FfmpegProfileOptions {
+    const resolvedProfile =
+        profile && Object.hasOwn(FFMPEG_PROFILE_PRESETS, profile) ? profile : 'default';
+    const preset = cloneProfileOptions(FFMPEG_PROFILE_PRESETS[resolvedProfile]);
+    if (target === 'media') {
+        return {
+            inputOptions: [...preset.mediaInputOptions],
+            mediaInputOptions: [...preset.mediaInputOptions],
+            outputOptions: preset.outputOptions,
+        };
+    }
+    if (resolvedProfile === 'default' && options.minimizeLatency) {
+        preset.inputOptions = [...LOW_LATENCY_INPUT_OPTIONS, ...preset.inputOptions];
+    }
+    return preset;
+}
+
+/**
+ * Removes HTTP-only protocol options when the input is not HTTP(S). The local
+ * placeholder file uses the IPTV path too, and FFmpeg rejects `-reconnect` on
+ * the file protocol.
+ *
+ * @param options - Input option tokens
+ * @param url - Input URL or path
+ * @returns Options safe for that input protocol
+ */
+export function filterFfmpegOptionsForUrl(options: string[], url: string): string[] {
+    if (/^https?:\/\//i.test(url)) {
+        return [...options];
+    }
+    const filtered: string[] = [];
+    for (let index = 0; index < options.length; index++) {
+        const option = options[index];
+        if (option === undefined) continue;
+        if (HTTP_ONLY_INPUT_OPTIONS.has(option)) {
+            index++;
+            continue;
+        }
+        filtered.push(option);
+    }
+    return filtered;
+}
 
 /**
  * Builds a scale filter that fits the source inside a 16:9 output box without

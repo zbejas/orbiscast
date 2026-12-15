@@ -115,7 +115,7 @@ function extractChannelData(channel: any): ChannelEntry {
     }
 
     // Extract icon URL from channel metadata
-    const iconUrl = channel['icon']?.[0]?.$?.src || '';
+    const iconUrl = extractMediaUrl(channel['icon']) || '';
 
     logger.debug(`Extracted channel: ${channelId} -> ${channelName}`);
 
@@ -149,14 +149,18 @@ function buildProgrammeEntry(programme: any, channelNameMap: Map<string, string>
         title = title.substring(channelName.length + 2);
     }
     const description = extractTextContent(programme['desc']?.[0]);
-    const category = extractTextContent(programme['category']?.[0]);
+    const categories = Array.isArray(programme['category']) ? programme['category'] : [];
+    const category = categories
+        .map((element: unknown) => extractTextContent(element).trim())
+        .filter((value: string) => value.length > 0)
+        .join(' / ');
     const subtitle = extractTextContent(programme['sub-title']?.[0]);
     const airDate = extractTextContent(programme['date']?.[0]);
-    const image = extractTextContent(programme['image']?.[0]);
+    const image = extractMediaUrl(programme['image']);
+    const icon = extractMediaUrl(programme['icon']);
 
     // Extract structured data
     const episodeInfo = extractEpisodeInfo(programme['episode-num']);
-    const icon = programme['icon']?.[0]?.$?.src || '';
     const isRerun = programme['previously-shown'] !== undefined;
 
     // Extract timing information
@@ -211,10 +215,41 @@ function extractTextContent(element: any): string {
 
     if (typeof element === 'string') {
         return element;
-    } else if (element._) {
+    } else if (typeof element._ === 'string') {
         return element._;
     }
 
+    return '';
+}
+
+/**
+ * Extracts an image URL from XMLTV icon or image elements. Supports both text
+ * content (`<image>url</image>`) and source attributes (`<icon src="url"/>`).
+ *
+ * @param elements - One or more XMLTV elements
+ * @returns First non-empty URL, or an empty string
+ */
+function extractMediaUrl(elements: any): string {
+    if (!elements) {
+        return '';
+    }
+    const list = Array.isArray(elements) ? elements : [elements];
+    for (const element of list) {
+        if (typeof element === 'string') {
+            const trimmed = element.trim();
+            if (trimmed) return trimmed;
+            continue;
+        }
+        if (!element || typeof element !== 'object') {
+            continue;
+        }
+        const text = typeof element._ === 'string' ? element._.trim() : '';
+        if (text) return text;
+        const src = typeof element.$?.src === 'string' ? element.$.src.trim() : '';
+        if (src) return src;
+        const url = typeof element.$?.url === 'string' ? element.$.url.trim() : '';
+        if (url) return url;
+    }
     return '';
 }
 

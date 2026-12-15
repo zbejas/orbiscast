@@ -36,7 +36,24 @@ export interface PersistentStreamOptions {
     maxHeight?: number;
     /** Replaces the library's height-only scale filter with a capped box. */
     scaleFilter?: string;
+    /** Additional generic output/mux options from the FFmpeg profile. */
+    outputOptions?: string[];
+    /** A/V pacing offset in ms. Positive delays audio; clamped to -5000..5000. */
+    avSyncMs?: number;
+    /** Watchdog timeout for media-only stall detection. Defaults to 30000ms. */
+    stallTimeoutMs?: number;
+    /**
+     * Called when video makes no progress for `stallTimeoutMs` while active
+     * and not paused. Receives how long the source has been stalled. Return
+     * false or reject to rearm the watchdog for another attempt; resolve to
+     * keep the episode suppressed until progress or a source replace. The
+     * watchdog is disabled when this callback is absent.
+     */
+    onStall?: (info: { stalledMs: number }) => void | boolean | Promise<void | boolean>;
 }
+
+/** Default media stall watchdog threshold. */
+export const STALL_TIMEOUT_DEFAULT_MS = 30_000;
 
 interface ActiveSource {
     output: Readable;
@@ -66,8 +83,19 @@ export class PersistentStream {
     private videoCodec: VideoCodec | null = null;
     private pendingAbort: AbortController | null = null;
     private queue: Promise<void> = Promise.resolve();
+    private paused = false;
+    private stallTimer: ReturnType<typeof setTimeout> | null = null;
+    private stallNotified = false;
+    private lastVideoProgressAt = Date.now();
 
     constructor(private readonly streamer: Streamer) {}
+
+    private readonly handleVideoProgress = (): void => {
+        if (this.stopped || this.paused) return;
+        this.lastVideoProgressAt = Date.now();
+        this.resetStallWatchdog();
+        this.armStallWatchdog();
+    };
 
     get active(): boolean {
         return this.options !== null && !this.stopped;
@@ -79,6 +107,8 @@ export class PersistentStream {
     async start(url: string, options: PersistentStreamOptions): Promise<StreamResult> {
         this.options = options;
         this.stopped = false;
+        this.paused = false;
+        this.resetStallWatchdog();
         const session = new Promise<StreamResult>(resolve => {
             this.resolveSession = resolve;
         });
@@ -123,6 +153,10 @@ export class PersistentStream {
             this.swapping = true;
             logger.info('Replacing media source and keeping the Discord stream open');
             try {
+                this.resetStallWatchdog();
+                // A replacement starts a fresh FFmpeg process that is not
+                // SIGSTOPped, so clear any previous pause state.
+                this.paused = false;
                 await this.stopSource();
                 if (this.stopped) {
                     throw new Error('Media stream is not active');
@@ -153,6 +187,8 @@ export class PersistentStream {
             this.audioStream?.resumePacing();
             return false;
         }
+        this.paused = true;
+        this.resetStallWatchdog();
         return true;
     }
 
@@ -161,14 +197,19 @@ export class PersistentStream {
         if (!this.source.process.kill('SIGCONT')) {
             return false;
         }
+        this.paused = false;
         this.videoStream?.resumePacing();
         this.audioStream?.resumePacing();
+        this.resetStallWatchdog();
+        this.armStallWatchdog();
         return true;
     }
 
     async stop(): Promise<void> {
         if (!this.options && !this.connection && !this.resolveSession) return;
         this.stopped = true;
+        this.paused = false;
+        this.resetStallWatchdog();
         this.pendingAbort?.abort();
         await this.enqueue(async () => {
             await this.stopSource();
@@ -219,6 +260,7 @@ export class PersistentStream {
                     ...(this.options.scaleFilter && !this.options.noTranscoding
                         ? ['-vf', this.options.scaleFilter]
                         : []),
+                    ...(this.options.outputOptions ?? []),
                     ...KEYFRAME_OPTIONS,
                 ],
             },
@@ -301,13 +343,16 @@ export class PersistentStream {
             const videoStream = this.videoStream;
             if (!videoStream) throw new Error('Media video stream is not active');
 
+            const avSyncMs = this.options.avSyncMs ?? 0;
             if (demux.audio) {
                 this.audioStream ??= new AudioStream(connection);
+                this.audioStream.setSyncOffsetMs(Math.max(0, avSyncMs));
                 this.audioStream.reset();
                 videoStream.syncStream = this.audioStream;
             } else {
                 videoStream.syncStream = undefined;
             }
+            videoStream.setSyncOffsetMs(Math.max(0, -avSyncMs));
             videoStream.reset();
 
             source = {
@@ -340,8 +385,14 @@ export class PersistentStream {
             });
 
             source.video.pipe(videoStream, { end: false });
+            source.video.on('data', this.handleVideoProgress);
             if (source.audio && this.audioStream) {
                 source.audio.pipe(this.audioStream, { end: false });
+            }
+            if (!this.paused) {
+                this.lastVideoProgressAt = Date.now();
+                this.resetStallWatchdog();
+                this.armStallWatchdog();
             }
         } catch (error) {
             abort.abort();
@@ -366,6 +417,7 @@ export class PersistentStream {
     private async handleSourceEnd(source: ActiveSource): Promise<void> {
         if (this.source !== source || this.swapping || this.stopped) return;
 
+        this.resetStallWatchdog();
         // Release any frame waiting on audio sync before idling: the source has
         // no more timestamps to advance the other stream.
         this.videoStream?.reset();
@@ -384,8 +436,10 @@ export class PersistentStream {
     private async stopSource(): Promise<void> {
         const source = this.source;
         this.source = null;
+        this.resetStallWatchdog();
         if (!source) return;
         source.ended = true;
+        source.video.off('data', this.handleVideoProgress);
         try {
             source.process.kill('SIGKILL');
         } catch {
@@ -407,7 +461,64 @@ export class PersistentStream {
         }
     }
 
+    private armStallWatchdog(): void {
+        const options = this.options;
+        if (!options?.onStall || this.stopped || this.paused || this.stallNotified) return;
+        if (!this.source || this.swapping) return;
+        if (this.stallTimer) clearTimeout(this.stallTimer);
+        const timeout = options.stallTimeoutMs ?? STALL_TIMEOUT_DEFAULT_MS;
+        if (!Number.isFinite(timeout) || timeout <= 0) {
+            this.stallTimer = null;
+            return;
+        }
+        this.stallTimer = setTimeout(() => {
+            this.stallTimer = null;
+            if (this.stopped || this.paused || this.swapping || !this.source || !this.options?.onStall) {
+                return;
+            }
+            if (this.stallNotified) return;
+            this.stallNotified = true;
+            const onStall = this.options.onStall;
+            const stalledMs = Math.max(timeout, Date.now() - this.lastVideoProgressAt);
+            const retry = (error?: unknown) => {
+                if (error !== undefined) {
+                    logger.warn(
+                        `Media stall callback failed: ${error instanceof Error ? error.message : String(error)}`
+                    );
+                }
+                this.stallNotified = false;
+                if (!this.stopped && !this.paused && !this.swapping && this.source) {
+                    this.armStallWatchdog();
+                }
+            };
+            try {
+                const result = onStall({ stalledMs });
+                if (result && typeof (result as Promise<void | boolean>).then === 'function') {
+                    void Promise.resolve(result).then(
+                        recovered => {
+                            if (recovered === false) retry();
+                        },
+                        error => retry(error)
+                    );
+                } else if (result === false) {
+                    retry();
+                }
+            } catch (error) {
+                retry(error);
+            }
+        }, timeout);
+    }
+
+    private resetStallWatchdog(): void {
+        if (this.stallTimer) {
+            clearTimeout(this.stallTimer);
+            this.stallTimer = null;
+        }
+        this.stallNotified = false;
+    }
+
     private cleanupConnection(): void {
+        this.resetStallWatchdog();
         const connection = this.connection;
         this.connection = null;
         this.options = null;

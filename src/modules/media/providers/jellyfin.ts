@@ -6,6 +6,7 @@ import {
 } from '../../jellyfin/client';
 import type { JellyfinRawItem } from '../../jellyfin/types';
 import { AuthProxy } from '../auth-proxy';
+import { selectAudioStream } from '../audio-selection';
 import { MEDIA_QUALITY_PRESETS } from '../quality';
 import type {
     MediaItem,
@@ -128,6 +129,10 @@ export class JellyfinProvider implements MediaProvider {
             params.set('SubtitleStreamIndex', String(input.subtitleStreamIndex));
             params.set('SubtitleMethod', 'Encode');
         }
+        const audioSelection = selectAudioStream(input.item.streams);
+        if (audioSelection?.streamIndex !== null && audioSelection?.streamIndex !== undefined) {
+            params.set('AudioStreamIndex', String(audioSelection.streamIndex));
+        }
         if (input.offsetSeconds > 0) {
             params.set('StartTimeTicks', String(Math.round(input.offsetSeconds * 10_000_000)));
         }
@@ -189,6 +194,7 @@ export class JellyfinProvider implements MediaProvider {
             year: item.year,
             durationMs: item.durationMs,
             summary: item.summary,
+            genres: item.genres,
         };
     }
 }

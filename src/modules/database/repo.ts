@@ -3,6 +3,7 @@ import type { Db } from './client';
 import {
     channels,
     discordGuildSettings,
+    iptvGroupVisibility,
     iptvSources,
     mediaHistory,
     mediaLibraries,
@@ -14,6 +15,7 @@ import {
 } from './schema';
 import type {
     ChannelDto,
+    ChannelGroupVisibilityDto,
     MediaHistoryDto,
     MediaLibraryDto,
     MediaLibraryType,
@@ -23,6 +25,7 @@ import type {
     QueueStatus,
     SourceDto,
 } from '../../shared/types';
+import { VOICE_ROUTE_KEYS, type VoiceRouteKey, type VoiceRoutesDto } from '../../shared/voice-routes';
 
 export interface ChannelInput {
     stableKey: string;
@@ -83,6 +86,7 @@ export interface GuildSettingsRecord {
     guildId: string;
     allowedRoleIds: string[];
     enabled: boolean;
+    voiceRoutes: VoiceRoutesDto;
 }
 
 export interface MediaSourceInput {
@@ -274,7 +278,26 @@ export function replaceSourceChannels(
     const syncToken = Math.max(now, (maxRow?.max ?? 0) + 1);
 
     const run = db.transaction(tx => {
+        const groupDefaults = new Map<string, boolean>();
+        const defaults = tx
+            .select({
+                groupTitle: iptvGroupVisibility.groupTitle,
+                visible: iptvGroupVisibility.visible,
+            })
+            .from(iptvGroupVisibility)
+            .where(eq(iptvGroupVisibility.sourceId, sourceId))
+            .all();
+        for (const entry of defaults) {
+            const groupKey = entry.groupTitle.trim();
+            if (groupKey) {
+                groupDefaults.set(groupKey, entry.visible);
+            }
+        }
+
         for (const channel of input) {
+            const groupTitle = channel.groupTitle ?? null;
+            const groupKey = groupTitle?.trim() ?? '';
+            const initialVisible = groupKey ? (groupDefaults.get(groupKey) ?? false) : false;
             tx.insert(channels)
                 .values({
                     sourceId,
@@ -282,10 +305,10 @@ export function replaceSourceChannels(
                     tvgId: channel.tvgId ?? null,
                     name: channel.name,
                     logo: channel.logo ?? null,
-                    groupTitle: channel.groupTitle ?? null,
+                    groupTitle,
                     streamUrl: channel.streamUrl,
                     country: channel.country ?? null,
-                    visible: false,
+                    visible: initialVisible,
                     lastSeenAt: syncToken,
                     createdAt: now,
                     updatedAt: now,
@@ -315,6 +338,135 @@ export function replaceSourceChannels(
     });
 
     return run;
+}
+
+/**
+ * Lists IPTV channel groups with their channel counts and saved visibility
+ * defaults. A `visible` value of null means the group has no saved default.
+ *
+ * @param db - Drizzle client
+ * @param sourceId - Optional source filter
+ * @returns Group visibility rows ordered by source and group
+ */
+export function listGroupVisibility(db: Db, sourceId?: number): ChannelGroupVisibilityDto[] {
+    const trimmedGroup = sql<string>`trim(${channels.groupTitle})`;
+    const conditions = [
+        sql`${trimmedGroup} is not null`,
+        sql`${trimmedGroup} <> ''`,
+    ];
+    if (sourceId !== undefined) {
+        conditions.push(eq(channels.sourceId, sourceId));
+    }
+
+    const channelRows = db
+        .select({
+            sourceId: channels.sourceId,
+            sourceName: iptvSources.name,
+            group: trimmedGroup,
+            channelCount: sql<number>`count(*)`,
+            visibleCount: sql<number>`coalesce(sum(case when ${channels.visible} = 1 then 1 else 0 end), 0)`,
+        })
+        .from(channels)
+        .innerJoin(iptvSources, eq(channels.sourceId, iptvSources.id))
+        .where(and(...conditions))
+        .groupBy(channels.sourceId, trimmedGroup, iptvSources.name)
+        .all();
+
+    const defaultRows = db
+        .select({
+            sourceId: iptvGroupVisibility.sourceId,
+            sourceName: iptvSources.name,
+            group: iptvGroupVisibility.groupTitle,
+            visible: iptvGroupVisibility.visible,
+        })
+        .from(iptvGroupVisibility)
+        .innerJoin(iptvSources, eq(iptvGroupVisibility.sourceId, iptvSources.id))
+        .where(sourceId !== undefined ? eq(iptvGroupVisibility.sourceId, sourceId) : undefined)
+        .all();
+
+    const merged = new Map<string, ChannelGroupVisibilityDto>();
+    for (const row of channelRows) {
+        const group = row.group?.trim();
+        if (!group) continue;
+        merged.set(`${row.sourceId}\u0000${group}`, {
+            sourceId: row.sourceId,
+            sourceName: row.sourceName,
+            group,
+            visible: null,
+            channelCount: Number(row.channelCount),
+            visibleCount: Number(row.visibleCount),
+        });
+    }
+    for (const row of defaultRows) {
+        const group = row.group?.trim();
+        if (!group) continue;
+        const key = `${row.sourceId}\u0000${group}`;
+        const existing = merged.get(key);
+        if (existing) {
+            existing.visible = row.visible;
+        } else {
+            merged.set(key, {
+                sourceId: row.sourceId,
+                sourceName: row.sourceName,
+                group,
+                visible: row.visible,
+                channelCount: 0,
+                visibleCount: 0,
+            });
+        }
+    }
+
+    return [...merged.values()].sort(
+        (a, b) => a.sourceName.localeCompare(b.sourceName) || a.group.localeCompare(b.group)
+    );
+}
+
+/**
+ * Saves a group default and applies it to every channel in that source and
+ * group. Future refreshes use the saved default for newly added channels.
+ *
+ * @param db - Drizzle client
+ * @param sourceId - Source id
+ * @param group - Group title
+ * @param visible - New group visibility
+ * @returns Number of channels updated
+ */
+export function setGroupVisibility(
+    db: Db,
+    sourceId: number,
+    group: string,
+    visible: boolean
+): number {
+    const groupKey = group.trim();
+    if (!groupKey) {
+        return 0;
+    }
+    const now = Date.now();
+    return db.transaction(tx => {
+        tx.insert(iptvGroupVisibility)
+            .values({
+                sourceId,
+                groupTitle: groupKey,
+                visible,
+                updatedAt: now,
+            })
+            .onConflictDoUpdate({
+                target: [iptvGroupVisibility.sourceId, iptvGroupVisibility.groupTitle],
+                set: { visible, updatedAt: now },
+            })
+            .run();
+
+        return tx
+            .update(channels)
+            .set({ visible, updatedAt: now })
+            .where(
+                and(
+                    eq(channels.sourceId, sourceId),
+                    sql`trim(${channels.groupTitle}) = ${groupKey}`
+                )
+            )
+            .run().changes;
+    });
 }
 
 /**
@@ -685,6 +837,17 @@ export function queryProgrammes(db: Db, query: ProgrammeQuery) {
 }
 
 /**
+ * Returns one programme row by id.
+ *
+ * @param db - Drizzle client
+ * @param id - Programme id
+ * @returns Programme row or undefined
+ */
+export function getProgrammeById(db: Db, id: number) {
+    return db.select().from(programmes).where(eq(programmes.id, id)).get();
+}
+
+/**
  * Deletes programmes older than a cut-off.
  *
  * @param db - Drizzle client
@@ -696,26 +859,27 @@ export function pruneProgrammes(db: Db, beforeTimestamp: number): number {
 }
 
 /**
- * Returns one guild's allowlist settings.
+ * Returns one guild's allowlist and voice routing settings.
  *
  * @param db - Drizzle client
  * @param guildId - Discord guild id
- * @returns Guild settings with parsed role ids
+ * @returns Guild settings with parsed role ids and voice routes
  */
 export function getGuildSettings(db: Db, guildId: string): GuildSettingsRecord {
     const row = db.select().from(discordGuildSettings).where(eq(discordGuildSettings.guildId, guildId)).get();
     if (!row) {
-        return { guildId, allowedRoleIds: [], enabled: true };
+        return { guildId, allowedRoleIds: [], enabled: true, voiceRoutes: {} };
     }
     return {
         guildId: row.guildId,
         allowedRoleIds: parseRoleIds(row.allowedRoleIds),
         enabled: row.enabled,
+        voiceRoutes: parseVoiceRoutes(row.voiceRoutes),
     };
 }
 
 /**
- * Returns every stored guild allowlist.
+ * Returns every stored guild allowlist and voice routing settings.
  *
  * @param db - Drizzle client
  * @returns Guild settings rows
@@ -729,30 +893,37 @@ export function listGuildSettings(db: Db): GuildSettingsRecord[] {
             guildId: row.guildId,
             allowedRoleIds: parseRoleIds(row.allowedRoleIds),
             enabled: row.enabled,
+            voiceRoutes: parseVoiceRoutes(row.voiceRoutes),
         }));
 }
 
 /**
- * Creates or updates a guild allowlist.
+ * Creates or updates a guild allowlist. Existing voice routes are preserved
+ * when `voiceRoutes` is omitted.
  *
  * @param db - Drizzle client
  * @param guildId - Discord guild id
  * @param allowedRoleIds - Role ids allowed to use commands
  * @param enabled - Whether commands are enabled in the guild
+ * @param voiceRoutes - Optional replacement voice routes
  * @returns The stored settings
  */
 export function upsertGuildSettings(
     db: Db,
     guildId: string,
     allowedRoleIds: string[],
-    enabled = true
+    enabled = true,
+    voiceRoutes?: VoiceRoutesDto
 ): GuildSettingsRecord {
     const now = Date.now();
+    const existing = getGuildSettings(db, guildId);
+    const nextRoutes = voiceRoutes === undefined ? existing.voiceRoutes : sanitizeVoiceRoutes(voiceRoutes);
     db.insert(discordGuildSettings)
         .values({
             guildId,
             allowedRoleIds: JSON.stringify(allowedRoleIds),
             enabled,
+            voiceRoutes: JSON.stringify(nextRoutes),
             createdAt: now,
             updatedAt: now,
         })
@@ -761,12 +932,50 @@ export function upsertGuildSettings(
             set: {
                 allowedRoleIds: JSON.stringify(allowedRoleIds),
                 enabled,
+                voiceRoutes: JSON.stringify(nextRoutes),
                 updatedAt: now,
             },
         })
         .run();
 
-    return { guildId, allowedRoleIds, enabled };
+    return { guildId, allowedRoleIds, enabled, voiceRoutes: nextRoutes };
+}
+
+/**
+ * Replaces a guild's automatic voice routes while preserving its role
+ * allowlist and enabled flag.
+ *
+ * @param db - Drizzle client
+ * @param guildId - Discord guild id
+ * @param voiceRoutes - Route category key to Discord voice channel id
+ * @returns The stored settings with the updated routes
+ */
+export function setGuildVoiceRoutes(
+    db: Db,
+    guildId: string,
+    voiceRoutes: VoiceRoutesDto
+): GuildSettingsRecord {
+    const now = Date.now();
+    const nextRoutes = sanitizeVoiceRoutes(voiceRoutes);
+    db.insert(discordGuildSettings)
+        .values({
+            guildId,
+            allowedRoleIds: '[]',
+            enabled: true,
+            voiceRoutes: JSON.stringify(nextRoutes),
+            createdAt: now,
+            updatedAt: now,
+        })
+        .onConflictDoUpdate({
+            target: discordGuildSettings.guildId,
+            set: {
+                voiceRoutes: JSON.stringify(nextRoutes),
+                updatedAt: now,
+            },
+        })
+        .run();
+
+    return getGuildSettings(db, guildId);
 }
 
 /**
@@ -1388,6 +1597,32 @@ function parseRoleIds(value: string): string[] {
     } catch {
         return [];
     }
+}
+
+function parseVoiceRoutes(value: string): VoiceRoutesDto {
+    try {
+        const parsed: unknown = JSON.parse(value);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return {};
+        }
+        return sanitizeVoiceRoutes(parsed as Record<string, unknown>);
+    } catch {
+        return {};
+    }
+}
+
+function sanitizeVoiceRoutes(value: Partial<Record<string, unknown>>): VoiceRoutesDto {
+    const routes: VoiceRoutesDto = {};
+    for (const key of VOICE_ROUTE_KEYS) {
+        const candidate = value[key];
+        if (typeof candidate === 'string') {
+            const trimmed = candidate.trim();
+            if (trimmed) {
+                routes[key as VoiceRouteKey] = trimmed;
+            }
+        }
+    }
+    return routes;
 }
 
 function parseSubtitleMode(value: string): 'auto' | 'off' | number {

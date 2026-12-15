@@ -35,6 +35,7 @@ function detail(): MediaItemDetail {
         year: 2024,
         durationMs: 7_200_000,
         summary: null,
+        genres: ['Science Fiction', 'Drama'],
         mediaSourceId: 'source-1',
         partId: null,
         showItemId: null,
@@ -118,6 +119,7 @@ describe('Jellyfin client', () => {
             IndexNumber: 3,
             ProductionYear: 2024,
             RunTimeTicks: 18_000_000_000,
+            Genres: ['Drama', 'Mystery'],
         }, 'shows')).toEqual({
             itemId: 'episode-1',
             libraryKey: 'shows',
@@ -129,6 +131,7 @@ describe('Jellyfin client', () => {
             year: 2024,
             durationMs: 1_800_000,
             summary: null,
+            genres: ['Drama', 'Mystery'],
         });
 
         expect(normalizeJellyfinStream({ Index: 2, Type: 'Subtitle', Codec: 'subrip', IsDefault: true })).toMatchObject({
@@ -144,6 +147,7 @@ describe('Jellyfin client', () => {
                 Id: 'movie-1',
                 Name: 'Fixture Movie',
                 Type: 'Movie',
+                Genres: ['Science Fiction', 'Drama'],
                 RunTimeTicks: 72_000_000_000,
                 MediaSources: [
                     {
@@ -160,6 +164,7 @@ describe('Jellyfin client', () => {
         );
         expect(full.mediaSourceId).toBe('source-1');
         expect(full.durationMs).toBe(7_200_000);
+        expect(full.genres).toEqual(['Science Fiction', 'Drama']);
         expect(full.streams).toHaveLength(2);
     });
 
@@ -178,6 +183,45 @@ describe('Jellyfin client', () => {
 });
 
 describe('Jellyfin provider', () => {
+    it('keeps genres on provider library items', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+            const url = String(input);
+            if (url.includes('/System/Info')) {
+                return jsonResponse({ ServerName: 'Home', Version: '12.3.0', Id: 'server-1' });
+            }
+            if (url.includes('/Users')) {
+                return jsonResponse([
+                    { Id: USER, Name: 'Owner', Policy: { IsAdministrator: true } },
+                ]);
+            }
+            if (url.includes('/Items')) {
+                return jsonResponse({
+                    Items: [
+                        {
+                            Id: 'movie-1',
+                            Name: 'Fixture Movie',
+                            Type: 'Movie',
+                            Genres: ['Drama', 'Thriller'],
+                        },
+                    ],
+                    TotalRecordCount: 1,
+                });
+            }
+            return jsonResponse({}, 404);
+        }));
+
+        const provider = new JellyfinProvider({
+            baseUrl: BASE,
+            token: TOKEN,
+            clientIdentifier: 'device-1',
+        });
+        await provider.validate();
+        const page = await provider.getLibraryItems('movies', 0, 10);
+
+        expect(page.items[0]?.genres).toEqual(['Drama', 'Thriller']);
+        await provider.shutdown();
+    });
+
     it('builds a proxied HLS URL without the token and strips seek ticks from segments', async () => {
         const provider = new JellyfinProvider({
             baseUrl: BASE,
@@ -200,6 +244,7 @@ describe('Jellyfin provider', () => {
         expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
         expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
         expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+        expect(url.searchParams.get('AudioStreamIndex')).toBe('1');
 
         const fetchMock = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response('', { status: 204 }));
         vi.stubGlobal('fetch', fetchMock);
@@ -208,6 +253,48 @@ describe('Jellyfin provider', () => {
         expect(stopUrl).toContain('/Videos/ActiveEncodings');
         expect(stopUrl).toContain('playSessionId=');
         expect(stopUrl).not.toContain(TOKEN);
+        await provider.shutdown();
+    });
+
+    it('prefers a non-default English audio track over a non-English default', async () => {
+        const provider = new JellyfinProvider({
+            baseUrl: BASE,
+            token: TOKEN,
+            clientIdentifier: 'device-1',
+        });
+        const item = detail();
+        item.streams = [
+            {
+                id: 4,
+                index: 4,
+                type: 'audio',
+                codec: 'ac3',
+                language: 'fra',
+                displayTitle: 'French 5.1',
+                default: true,
+                forced: false,
+                burnable: false,
+            },
+            {
+                id: 5,
+                index: 5,
+                type: 'audio',
+                codec: 'aac',
+                language: 'eng',
+                displayTitle: 'English 2.0',
+                default: false,
+                forced: false,
+                burnable: false,
+            },
+        ];
+        const prepared = await provider.preparePlayback({
+            item,
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 0,
+            sessionId: 'session-audio',
+        });
+        expect(new URL(prepared.url).searchParams.get('AudioStreamIndex')).toBe('5');
         await provider.shutdown();
     });
 });

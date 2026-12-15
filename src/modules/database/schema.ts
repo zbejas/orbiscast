@@ -99,19 +99,43 @@ export const discordGuildSettings = sqliteTable('discord_guild_settings', {
     guildId: text('guild_id').primaryKey(),
     allowedRoleIds: text('allowed_role_ids').notNull().default('[]'),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** JSON map of voice route category key to Discord voice channel id. */
+    voiceRoutes: text('voice_routes').notNull().default('{}'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
 });
 
 /**
- * One media server, either Plex or Jellyfin. A source owns a virtual Discord
- * channel, a library list, and the queue entries that point at it.
+ * Saved IPTV group visibility default per source and group. Per-channel
+ * visibility still lives on `channels`; this table supplies defaults for new
+ * channels and bulk group toggles.
+ */
+export const iptvGroupVisibility = sqliteTable(
+    'iptv_group_visibility',
+    {
+        id: integer('id').primaryKey({ autoIncrement: true }),
+        sourceId: integer('source_id')
+            .notNull()
+            .references(() => iptvSources.id, { onDelete: 'cascade' }),
+        groupTitle: text('group_title').notNull(),
+        visible: integer('visible', { mode: 'boolean' }).notNull().default(false),
+        updatedAt: integer('updated_at').notNull(),
+    },
+    table => [
+        uniqueIndex('iptv_group_visibility_source_group_idx').on(table.sourceId, table.groupTitle),
+        index('iptv_group_visibility_source_idx').on(table.sourceId),
+    ]
+);
+
+/**
+ * One media server, either Plex, Jellyfin, or Emby. A source owns a virtual
+ * Discord channel, a library list, and the queue entries that point at it.
  */
 export const mediaSources = sqliteTable(
     'media_sources',
     {
         id: integer('id').primaryKey({ autoIncrement: true }),
-        kind: text('kind', { enum: ['plex', 'jellyfin'] }).notNull(),
+        kind: text('kind', { enum: ['plex', 'jellyfin', 'emby'] }).notNull(),
         name: text('name').notNull(),
         baseUrl: text('base_url').notNull(),
         tokenEncrypted: text('token_encrypted').notNull().default(''),

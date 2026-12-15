@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { AudioStream, VideoStream, type MediaPacket } from '../src/modules/streaming/media-stream';
+import {
+    AudioStream,
+    AV_SYNC_MAX_MS,
+    AV_SYNC_MIN_MS,
+    clampAvSyncMs,
+    getAvSyncOffsetMs,
+    VideoStream,
+    type MediaPacket,
+} from '../src/modules/streaming/media-stream';
 
 function packet(pts: number): MediaPacket {
     return {
@@ -78,5 +86,42 @@ describe('BaseMediaStream sync pacing', () => {
         expect(sent).toHaveLength(1);
         audio.destroy();
         video.destroy();
+    });
+});
+
+describe('A/V sync offset helpers', () => {
+    it('clamps offsets to the safe range and ignores non-finite values', () => {
+        expect(AV_SYNC_MIN_MS).toBe(-5000);
+        expect(AV_SYNC_MAX_MS).toBe(5000);
+        expect(clampAvSyncMs(0)).toBe(0);
+        expect(clampAvSyncMs(250)).toBe(250);
+        expect(clampAvSyncMs(-250)).toBe(-250);
+        expect(clampAvSyncMs(9000)).toBe(5000);
+        expect(clampAvSyncMs(-9000)).toBe(-5000);
+        expect(clampAvSyncMs(Number.NaN)).toBe(0);
+        expect(clampAvSyncMs(Number.POSITIVE_INFINITY)).toBe(0);
+    });
+
+    it('reads ORBISCAST_AV_SYNC_MS and clamps it', () => {
+        expect(getAvSyncOffsetMs({})).toBe(0);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: '' })).toBe(0);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: 'abc' })).toBe(0);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: '300' })).toBe(300);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: '-300' })).toBe(-300);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: '99999' })).toBe(5000);
+        expect(getAvSyncOffsetMs({ ORBISCAST_AV_SYNC_MS: '-99999' })).toBe(-5000);
+    });
+
+    it('applies the offset to pacing PTS without touching audio filters', async () => {
+        const audio = new AudioStream({
+            sendVideoFrame: () => undefined,
+            sendAudioFrame: () => undefined,
+        });
+        audio.setSyncOffsetMs(120);
+        const ptsValues: number[] = [];
+        audio.on('pts', (pts: number) => ptsValues.push(pts));
+        await new Promise<void>(resolve => audio.write(packet(0), () => resolve()));
+        expect(ptsValues).toEqual([120]);
+        audio.destroy();
     });
 });

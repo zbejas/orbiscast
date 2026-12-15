@@ -1,150 +1,96 @@
-import { getLogger } from '../../../utils/logger';
 import type { ChannelEntry } from '../../../interfaces/iptv';
 
-const logger = getLogger();
+interface ExtInfLine {
+    attributes: Map<string, string>;
+    displayName: string;
+}
 
 /**
- * Parses a playlist line to extract channel information.
- * Tries multiple formats to ensure compatibility with different playlist providers.
- * 
+ * Splits an EXTINF line into its attribute section and display name. Commas
+ * inside quoted attribute values do not end the attribute section.
+ */
+function parseExtInfLine(line: string): ExtInfLine | null {
+    if (!line.startsWith('#EXTINF:')) {
+        return null;
+    }
+    const body = line.slice('#EXTINF:'.length);
+    let quote: '"' | "'" | null = null;
+    let commaIndex = -1;
+
+    for (let index = 0; index < body.length; index += 1) {
+        const character = body[index];
+        if (quote) {
+            if (character === '\\' && index + 1 < body.length) {
+                index += 1;
+                continue;
+            }
+            if (character === quote) {
+                quote = null;
+            }
+            continue;
+        }
+        if (character === '"' || character === "'") {
+            quote = character;
+            continue;
+        }
+        if (character === ',') {
+            commaIndex = index;
+            break;
+        }
+    }
+
+    const attributeText = commaIndex === -1 ? body : body.slice(0, commaIndex);
+    const displayName = commaIndex === -1 ? '' : body.slice(commaIndex + 1).trim();
+
+    const attributes = new Map<string, string>();
+    const attributePattern = /([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,"']+))/g;
+    for (const match of attributeText.matchAll(attributePattern)) {
+        const key = match[1]?.toLowerCase();
+        if (!key) continue;
+        const value = match[2] ?? match[3] ?? match[4] ?? '';
+        attributes.set(key, value);
+    }
+
+    return { attributes, displayName };
+}
+
+/**
+ * Parses a playlist line to extract channel information. Attribute order and
+ * double, single, or unquoted values are supported.
+ *
  * @param {string} line - A line from the M3U playlist starting with #EXTINF
  * @returns {ChannelEntry | null} - Channel entry or null if parsing fails
  */
 export function fromPlaylistLine(line: string): ChannelEntry | null {
-    // Try each parsing strategy in sequence
-    return parseOriginalFormat(line) ||
-        parseAlternativeFormat(line) ||
-        parseFlexibleFormat(line);
-}
-
-/**
- * Attempts to parse a playlist line using the original format pattern.
- * 
- * @param {string} line - A line from the M3U playlist
- * @returns {ChannelEntry | null} - Channel entry or null if parsing fails
- */
-function parseOriginalFormat(line: string): ChannelEntry | null {
-    const ORIGINAL_PATTERN = /#EXTINF:.*\s*channelID="(?<xui_id>.*?)"\s*tvg-chno="(?<tvg_chno>.*?)"\s*tvg-name="(?<tvg_name>.*?)"\s*tvg-id="(?<tvg_id>.*?)"\s*tvg-logo="(?<tvg_logo>.*?)"\s*group-title="(?<group_title>.*?)"/;
-    const matches = line.match(ORIGINAL_PATTERN);
-
-    if (matches?.groups) {
-        const { xui_id, tvg_id, tvg_name, tvg_logo, group_title } = matches.groups;
-        const [prefix] = (group_title || '').split(': |');
-        return {
-            xui_id: parseInt(xui_id || '0'),
-            tvg_id,
-            tvg_name,
-            tvg_logo,
-            group_title,
-            url: '',
-            created_at: undefined,
-            country: prefix
-        };
-    }
-
-    return null;
-}
-
-/**
- * Attempts to parse a playlist line using the alternative format pattern.
- * 
- * @param {string} line - A line from the M3U playlist
- * @returns {ChannelEntry | null} - Channel entry or null if parsing fails
- */
-function parseAlternativeFormat(line: string): ChannelEntry | null {
-    if (!line.startsWith('#EXTINF:')) {
+    const parsed = parseExtInfLine(line);
+    if (!parsed) {
         return null;
     }
 
-    // Extract attributes flexibly without requiring specific order
-    const tvgIdMatch = line.match(/tvg-id="([^"]+)"/);
-    const tvgNameMatch = line.match(/tvg-name="([^"]+)"/);
-    const tvgChnoMatch = line.match(/tvg-chno="([^"]+)"/);
-    const tvgLogoMatch = line.match(/tvg-logo="([^"]+)"/);
-    const groupTitleMatch = line.match(/group-title="([^"]+)"/);
+    const { attributes, displayName } = parsed;
+    const tvgId = attributes.get('tvg-id') ?? '';
+    const tvgName = attributes.get('tvg-name') ?? '';
+    const tvgLogo = attributes.get('tvg-logo') ?? '';
+    const groupTitle = attributes.get('group-title') ?? '';
+    const channelId = attributes.get('channelid') ?? attributes.get('channel-id') ?? '';
+    const fallbackName = displayName || tvgId;
+    const resolvedName = tvgName || fallbackName;
 
-    // Extract channel name from after the last comma if not in tvg-name
-    const lastCommaIndex = line.lastIndexOf(',');
-    let channelName = '';
-    if (lastCommaIndex !== -1) {
-        channelName = line.substring(lastCommaIndex + 1).trim();
-    }
-
-    const tvg_id = tvgIdMatch ? tvgIdMatch[1] : '';
-    const tvg_chno = tvgChnoMatch ? tvgChnoMatch[1] : '';
-    const tvg_name = tvgNameMatch ? tvgNameMatch[1] : (channelName || tvg_id);
-    const tvg_logo = tvgLogoMatch ? tvgLogoMatch[1] : '';
-    const group_title = groupTitleMatch ? groupTitleMatch[1] : '';
-    const [prefix] = (group_title || '').split(': |');
-
-    // Only return if we have at least a tvg_id or tvg_name
-    if (tvg_id || tvg_name) {
-        logger.debug(`Parsed alternative format channel: ${tvg_name}`);
-
-        return {
-            xui_id: 0,
-            tvg_id,
-            tvg_name,
-            tvg_logo,
-            group_title,
-            url: '',
-            created_at: undefined,
-            country: prefix
-        };
-    }
-
-    return null;
-}
-
-/**
- * Attempts to parse a playlist line using a flexible approach when standard patterns fail.
- * Extracts whatever information is available in the line.
- * 
- * @param {string} line - A line from the M3U playlist
- * @returns {ChannelEntry | null} - Channel entry or null if parsing fails
- */
-function parseFlexibleFormat(line: string): ChannelEntry | null {
-    if (!line.startsWith('#EXTINF:')) {
+    if (!resolvedName) {
         return null;
     }
 
-    logger.debug(`Trying flexible parsing for line: ${line.substring(0, 100)}...`);
+    const xuiId = Number.parseInt(channelId || '0', 10);
+    const [prefix] = groupTitle.split(': |');
 
-    // Extract available attributes
-    const tvgIdMatch = line.match(/tvg-id="([^"]+)"/);
-    const tvgChnoMatch = line.match(/tvg-chno="([^"]+)"/);
-    const tvgLogoMatch = line.match(/tvg-logo="([^"]+)"/);
-    const groupTitleMatch = line.match(/group-title="([^"]+)"/);
-
-    // Extract channel name from after the last comma
-    const lastCommaIndex = line.lastIndexOf(',');
-    let channelName = '';
-
-    if (lastCommaIndex !== -1) {
-        channelName = line.substring(lastCommaIndex + 1).trim();
-        // Remove quality indicator if present (anything in parentheses at the end)
-        channelName = channelName.replace(/\s+\([^)]+\)\s*$/, '');
-    }
-
-    const tvgId = tvgIdMatch ? tvgIdMatch[1] : '';
-    const tvgName = channelName || tvgId;
-    const tvgLogo = tvgLogoMatch ? tvgLogoMatch[1] : '';
-    const groupTitle = groupTitleMatch ? groupTitleMatch[1] : '';
-    const country = groupTitle ? groupTitle.split(': |')[0] : '';
-
-    if (tvgName) {
-        logger.debug(`Flexible parsing found channel: ${tvgName}`);
-        return {
-            xui_id: 0,
-            tvg_id: tvgId,
-            tvg_name: tvgName,
-            tvg_logo: tvgLogo,
-            group_title: groupTitle,
-            url: '',
-            created_at: undefined,
-            country
-        };
-    }
-
-    return null;
+    return {
+        xui_id: Number.isFinite(xuiId) ? xuiId : 0,
+        tvg_id: tvgId,
+        tvg_name: resolvedName,
+        tvg_logo: tvgLogo,
+        group_title: groupTitle,
+        url: '',
+        created_at: undefined,
+        country: prefix ?? '',
+    };
 }

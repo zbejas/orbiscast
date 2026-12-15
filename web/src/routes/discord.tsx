@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
     Check,
     ChevronDown,
@@ -12,6 +12,7 @@ import {
     TriangleExclamationPoint,
 } from 'lucide-react';
 import type { DiscordStatusDto, GuildDto } from '@shared/types';
+import { VOICE_ROUTE_CATEGORIES, type VoiceRoutesDto } from '@shared/voice-routes';
 import {
     Button,
     ChannelMark,
@@ -23,8 +24,10 @@ import {
     Input,
     Notice,
     PageHeader,
+    Select,
     Skeleton,
     StatusPill,
+    Switch,
     buttonStyles,
     useToast,
 } from '@/components';
@@ -35,6 +38,9 @@ import {
     useReconnectDiscord,
     useSaveDiscordTokens,
     useSetGuildRoles,
+    useSetGuildVoiceRoutes,
+    useSettings,
+    useUpdateAnnouncements,
     useValidateDiscord,
 } from '@/lib/hooks';
 import { formatCount } from '@/lib/format';
@@ -118,10 +124,12 @@ function GuildAccess({
     guild,
     initiallyOpen,
     onRoleChange,
+    onRouteChange,
 }: {
     guild: GuildDto;
     initiallyOpen: boolean;
     onRoleChange: (guild: GuildDto, roleIds: string[]) => void;
+    onRouteChange: (guild: GuildDto, routes: VoiceRoutesDto) => void;
 }) {
     const [open, setOpen] = useState(initiallyOpen);
     return (
@@ -192,8 +200,170 @@ function GuildAccess({
                 <p className="mt-3 text-[11px] text-text-faint">
                     Changes save automatically. An empty allowlist means Manage Server only.
                 </p>
+
+                <div className="mt-4 border-t border-border/50 pt-4">
+                    <div className="mb-2.5">
+                        <h3 className="text-xs font-semibold text-text">Voice routing</h3>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-text-muted">
+                            Route IPTV channels by category when nobody is already in voice. Members in a voice
+                            channel still use their own channel.
+                        </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                        {VOICE_ROUTE_CATEGORIES.map((category) => {
+                            const fieldId = `voice-route-${guild.id}-${category.key}`;
+                            const value = guild.voiceRoutes[category.key] ?? '';
+                            const routeUnavailable =
+                                value !== '' &&
+                                !guild.voiceChannels.some((channel) => channel.id === value);
+                            return (
+                                <Field
+                                    key={category.key}
+                                    label={category.label}
+                                    htmlFor={fieldId}
+                                >
+                                    <Select
+                                        id={fieldId}
+                                        value={value}
+                                        onChange={(event) => {
+                                            const next: VoiceRoutesDto = { ...guild.voiceRoutes };
+                                            if (event.target.value) {
+                                                next[category.key] = event.target.value;
+                                            } else {
+                                                delete next[category.key];
+                                            }
+                                            onRouteChange(guild, next);
+                                        }}
+                                    >
+                                        <option value="">Not routed</option>
+                                        {routeUnavailable ? (
+                                            <option value={value} disabled>
+                                                Unavailable channel ({value})
+                                            </option>
+                                        ) : null}
+                                        {guild.voiceChannels.map((voiceChannel) => (
+                                            <option key={voiceChannel.id} value={voiceChannel.id}>
+                                                {voiceChannel.name}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
+                            );
+                        })}
+                    </div>
+                    {guild.voiceChannels.length === 0 ? (
+                        <p className="mt-2 text-[11px] text-text-faint">
+                            No voice channels are visible to the bot in this server yet.
+                        </p>
+                    ) : null}
+                    <p className="mt-3 text-[11px] text-text-faint">
+                        Changes save automatically. Unrouted categories need members to join voice first.
+                    </p>
+                </div>
             </div>
         </details>
+    );
+}
+
+function AnnouncementsCard() {
+    const settings = useSettings();
+    const updateAnnouncements = useUpdateAnnouncements();
+    const toast = useToast();
+    const [enabled, setEnabled] = useState(false);
+    const [channelId, setChannelId] = useState('');
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!settings.data) return;
+        setEnabled(settings.data.announcements.enabled);
+        setChannelId(settings.data.announcements.channelId);
+        setError(null);
+    }, [settings.data]);
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const trimmed = channelId.trim();
+        if (trimmed && !/^\d{5,32}$/.test(trimmed)) {
+            setError('Enter a numeric Discord channel id, or leave it blank.');
+            return;
+        }
+        setError(null);
+        updateAnnouncements.mutate(
+            { enabled, channelId: trimmed },
+            {
+                onSuccess: () => {
+                    toast({ title: 'Announcement settings saved', tone: 'success' });
+                },
+                onError: (updateError) => {
+                    toast({
+                        title: 'Announcements did not save',
+                        description: errorMessage(updateError),
+                        tone: 'error',
+                    });
+                },
+            }
+        );
+    };
+
+    return (
+        <section id="announcements" className="rounded-[28px] border border-border/60 bg-surface">
+            <div className="border-b border-border/50 px-5 py-4">
+                <h2 className="text-base font-semibold tracking-[-0.01em] text-text">Stream announcements</h2>
+                <p className="mt-0.5 max-w-3xl text-xs leading-relaxed text-text-muted">
+                    Post an embed in a Discord text channel when IPTV or on-demand playback starts. Off by
+                    default. Announcements never mention roles or everyone.
+                </p>
+            </div>
+            {settings.isPending ? (
+                <div className="space-y-3 p-5" aria-hidden="true">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-11 w-full max-w-md" />
+                </div>
+            ) : settings.isError ? (
+                <ErrorState
+                    compact
+                    error={settings.error}
+                    onRetry={() => void settings.refetch()}
+                />
+            ) : (
+                <form onSubmit={submit} className="space-y-4 p-4 sm:p-5">
+                    <Switch
+                        id="announcements-enabled"
+                        checked={enabled}
+                        onChange={(event) => setEnabled(event.target.checked)}
+                        label="Post when a stream starts"
+                        description="Sends channel or media details to the configured Discord channel."
+                    />
+                    <Field
+                        label="Discord channel id"
+                        htmlFor="announcements-channel-id"
+                        hint="Use the numeric id of a Discord text channel the bot can post in."
+                        error={error}
+                        className="max-w-md"
+                    >
+                        <Input
+                            id="announcements-channel-id"
+                            value={channelId}
+                            onChange={(event) => setChannelId(event.target.value)}
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            placeholder="123456789012345678"
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="font-mono text-xs"
+                        />
+                    </Field>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-4">
+                        <Button type="submit" variant="primary" loading={updateAnnouncements.isPending}>
+                            Save announcements
+                        </Button>
+                        <span className="text-[11px] text-text-faint">
+                            Defaults to off. Failures are logged and never interrupt playback.
+                        </span>
+                    </div>
+                </form>
+            )}
+        </section>
     );
 }
 
@@ -482,6 +652,7 @@ export default function DiscordPage() {
     const reconnect = useReconnectDiscord();
     const joinStreamer = useJoinStreamer();
     const setRoles = useSetGuildRoles();
+    const setVoiceRoutes = useSetGuildVoiceRoutes();
     const toast = useToast();
 
     const [botToken, setBotToken] = useState('');
@@ -620,6 +791,8 @@ export default function DiscordPage() {
                     />
                 ) : null}
 
+                <AnnouncementsCard />
+
                 <section id="tokens" className="rounded-[28px] border border-border/60 bg-surface">
                     <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/50 px-5 py-4">
                         <div>
@@ -736,6 +909,19 @@ export default function DiscordPage() {
                                             onError: (error) =>
                                                 toast({
                                                     title: 'Roles did not save',
+                                                    description: errorMessage(error),
+                                                    tone: 'error',
+                                                }),
+                                        }
+                                    )
+                                }
+                                onRouteChange={(target, routes) =>
+                                    setVoiceRoutes.mutate(
+                                        { guildId: target.id, routes },
+                                        {
+                                            onError: (error) =>
+                                                toast({
+                                                    title: 'Voice routes did not save',
                                                     description: errorMessage(error),
                                                     tone: 'error',
                                                 }),

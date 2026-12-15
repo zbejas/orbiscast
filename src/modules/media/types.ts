@@ -24,6 +24,7 @@ export interface MediaItem {
     year: number | null;
     durationMs: number | null;
     summary: string | null;
+    genres: string[];
 }
 
 /** A playable subtitle or audio stream. */
@@ -84,7 +85,7 @@ export interface PreparedPlayback {
 }
 
 /**
- * The provider contract shared by Plex and Jellyfin.
+ * The provider contract shared by Plex, Jellyfin, and Emby.
  *
  * Implementations own their HTTP client, optional loopback proxy, and any
  * provider-specific transcode URL construction. The media service owns the

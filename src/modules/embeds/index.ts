@@ -1,13 +1,15 @@
 import { ProgrammeEmbedProcessor } from './programme';
 import { ChannelEmbedProcessor, type Channel } from './channel';
-import type { EmbedOptions, EmbedResult, EmbedProcessor } from './types';
+import { resolveChannelLogoUrl, resolveProgrammeArtworkUrl } from './images';
+import type { EmbedImageOptions, EmbedOptions, EmbedResult, EmbedProcessor } from './types';
 import { EmbedBuilder } from 'discord.js';
 import type { ProgrammeEntry } from '../../interfaces/iptv';
 
-export type { EmbedOptions, EmbedResult, EmbedProcessor };
+export type { AssetUrlBuilderLike, EmbedImageOptions, EmbedOptions, EmbedResult, EmbedProcessor } from './types';
 export { BaseEmbedProcessor } from './base';
 export { ProgrammeEmbedProcessor } from './programme';
 export { ChannelEmbedProcessor } from './channel';
+export { resolveChannelLogoUrl, resolveEmbedImageUrl, resolveProgrammeArtworkUrl } from './images';
 export type { Channel } from './channel';
 
 // Create instances of our processors
@@ -91,21 +93,31 @@ export async function createChannelEmbed(
  * Creates a rich Discord embed for a streaming channel with programme information
  * @param channel - Channel being streamed
  * @param currentProgramme - Currently airing programme, if available
- * @param upcomingProgrammes - List of upcoming programmes
+ * @param upcomingProgrammes - List of upcoming programmes, or image options
+ * @param options - Optional signed image URLs or asset URL builder
  * @returns Discord embed for the stream
  */
 export function createStreamEmbed(
     channel: Channel,
     currentProgramme?: ProgrammeEntry | null,
-    upcomingProgrammes: ProgrammeEntry[] = []
+    upcomingProgrammes: ProgrammeEntry[] | EmbedImageOptions = [],
+    options: EmbedImageOptions = {}
 ): EmbedBuilder {
+    const upcoming = Array.isArray(upcomingProgrammes) ? upcomingProgrammes : [];
+    const imageOptions = Array.isArray(upcomingProgrammes) ? options : upcomingProgrammes;
     const streamEmbed = new EmbedBuilder()
         .setTitle(`📺 ${channel.tvg_name || 'Channel'} Stream`)
         .setColor('#3fd15e')
         .setTimestamp();
 
-    if (channel.tvg_logo && !channel.tvg_logo.startsWith('http://')) {
-        streamEmbed.setThumbnail(channel.tvg_logo);
+    const channelLogoUrl = resolveChannelLogoUrl(channel, imageOptions);
+    if (channelLogoUrl) {
+        streamEmbed.setThumbnail(channelLogoUrl);
+    }
+
+    const programmeImageUrl = resolveProgrammeArtworkUrl(currentProgramme, imageOptions);
+    if (programmeImageUrl) {
+        streamEmbed.setImage(programmeImageUrl);
     }
 
     if (currentProgramme) {
@@ -121,9 +133,9 @@ export function createStreamEmbed(
         );
     }
 
-    if (upcomingProgrammes.length > 0) {
-        const upcomingCount = Math.min(10, upcomingProgrammes.length);
-        const upcomingList = upcomingProgrammes.slice(0, upcomingCount)
+    if (upcoming.length > 0) {
+        const upcomingCount = Math.min(10, upcoming.length);
+        const upcomingList = upcoming.slice(0, upcomingCount)
             .map(prog => {
                 const startDate = prog.start
                     ? new Date(prog.start)

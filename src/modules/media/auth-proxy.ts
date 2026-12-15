@@ -4,6 +4,7 @@ import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 
 const logger = getLogger();
+const MAX_ERROR_SNIPPET_BYTES = 512;
 
 /**
  * A loopback HTTP proxy that injects provider headers into every request.
@@ -124,6 +125,7 @@ export class AuthProxy {
 
                 const contentType = String(response.headers['content-type'] ?? '').toLowerCase();
                 const isManifest = contentType.includes('mpegurl') && Boolean(this.localBase);
+                const isError = status >= 400;
                 if (isManifest) {
                     delete responseHeaders['content-length'];
                 }
@@ -131,8 +133,24 @@ export class AuthProxy {
                 res.writeHead(status, responseHeaders);
                 if (isManifest) {
                     const chunks: Buffer[] = [];
-                    response.on('data', (chunk: Buffer) => chunks.push(chunk));
+                    const snippetChunks: Buffer[] = [];
+                    let snippetBytes = 0;
+                    response.on('data', (chunk: Buffer) => {
+                        chunks.push(chunk);
+                        if (isError && snippetBytes < MAX_ERROR_SNIPPET_BYTES) {
+                            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                            const part = buffer.subarray(
+                                0,
+                                MAX_ERROR_SNIPPET_BYTES - snippetBytes
+                            );
+                            snippetChunks.push(part);
+                            snippetBytes += part.length;
+                        }
+                    });
                     response.on('end', () => {
+                        if (isError) {
+                            this.logUpstreamError(status, Buffer.concat(snippetChunks).toString('utf8'));
+                        }
                         const text = Buffer.concat(chunks)
                             .toString('utf8')
                             .replaceAll(this.baseUrl.replace(/\/+$/, ''), this.localBase!)
@@ -140,6 +158,22 @@ export class AuthProxy {
                         res.end(text);
                     });
                     return;
+                }
+                if (isError) {
+                    const snippetChunks: Buffer[] = [];
+                    let snippetBytes = 0;
+                    response.on('data', (chunk: Buffer) => {
+                        if (snippetBytes >= MAX_ERROR_SNIPPET_BYTES) {
+                            return;
+                        }
+                        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                        const part = buffer.subarray(0, MAX_ERROR_SNIPPET_BYTES - snippetBytes);
+                        snippetChunks.push(part);
+                        snippetBytes += part.length;
+                    });
+                    response.on('end', () => {
+                        this.logUpstreamError(status, Buffer.concat(snippetChunks).toString('utf8'));
+                    });
                 }
                 response.pipe(res);
             }
@@ -153,5 +187,30 @@ export class AuthProxy {
             res.end(`${this.label} proxy error`);
         });
         upstream.end();
+    }
+
+    /**
+     * Logs a bounded, redacted upstream error body snippet. Provider URLs and
+     * credentials must never reach the application log.
+     *
+     * @param status - Upstream HTTP status code
+     * @param rawSnippet - First bounded bytes of the upstream response body
+     */
+    private logUpstreamError(status: number, rawSnippet: string): void {
+        let snippet = rawSnippet;
+        const trimmedBase = this.baseUrl.replace(/\/+$/, '');
+        if (trimmedBase) {
+            snippet = snippet.replaceAll(trimmedBase, '[upstream]');
+        }
+        if (this.baseOrigin) {
+            snippet = snippet.replaceAll(this.baseOrigin, '[upstream]');
+        }
+        snippet = redactSecrets(snippet)
+            .replace(/https?:\/\/[^\s"'<>]+/g, '[upstream-url]')
+            .replace(/\s+/g, ' ')
+            .trim();
+        logger.warn(
+            `${this.label} upstream responded ${status}${snippet ? `: ${snippet}` : ''}`
+        );
     }
 }

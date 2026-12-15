@@ -16,14 +16,25 @@ import {
     SlashCommandBuilder,
     type AutocompleteInteraction,
     type Interaction,
+    type StringSelectMenuInteraction,
 } from 'discord.js';
 import { EventEmitter } from 'node:events';
 import type { Db } from '../database/client';
-import { channelRef, findVisibleChannelByRef, getGuildSettings, listGuildSettings, listVisibleChannels, queryProgrammes } from '../database/repo';
+import {
+    channelRef,
+    findVisibleChannelByRef,
+    getChannelById,
+    getGuildSettings,
+    listGuildSettings,
+    listVisibleChannels,
+    queryProgrammes,
+} from '../database/repo';
 import type { SettingsService } from '../settings';
 import type { PlaybackEngine } from '../playback/engine';
 import type { IptvService } from '../iptv/service';
+import type { MediaService } from '../media/service';
 import { getLogger } from '../../utils/logger';
+import { redactSecrets } from '../../utils/redact';
 import {
     getStreamerGuildIds,
     getStreamerStatus,
@@ -33,14 +44,33 @@ import {
     shutdownStreamer,
 } from '../streaming';
 import { ProgrammeEmbedProcessor } from '../embeds/programme';
+import { resolveEmbedImageUrl } from '../embeds/images';
+import { createAssetUrlBuilder } from '../assets';
 import { formatChannelLabel } from '../../utils/channels';
 import { StreamerOnboarding } from '../setup/onboarding';
 import { buildBotInviteUrl } from '../setup/invite';
-import type { ConnectionState, DiscordStatusDto, GuildDto } from '../../shared/types';
+import {
+    getCurrentProgramme,
+    resolveAutoVoiceRouteForChannel,
+} from './auto-routing';
+import {
+    announcementDedupeKey,
+    buildIptvAnnouncementEmbed,
+    buildMediaAnnouncementEmbed,
+} from './announcements';
+import { MediaCommandHandler } from './media-commands';
+import type {
+    ConnectionState,
+    DiscordStatusDto,
+    GuildDto,
+    PlaybackStateDto,
+} from '../../shared/types';
 import type { ProgrammeEntry } from '../../interfaces/iptv';
 
 const logger = getLogger();
 const COMMANDS_PER_PAGE = 20;
+const VOICE_ROUTING_HINT =
+    'Join a voice channel first, or configure an automatic voice route for this channel in the Discord settings.';
 
 type ChannelPageItem =
     | { kind: 'media'; sourceId: number; label: string }
@@ -67,6 +97,8 @@ export class DiscordService {
     private reconnectLock: Promise<void> | null = null;
     private applicationId: string | null = null;
     private streamerJoinUnsubscribe: (() => void) | null = null;
+    private mediaCommands: MediaCommandHandler | null = null;
+    private lastAnnouncementKey: string | null = null;
     private readonly onboarding: StreamerOnboarding;
 
     constructor(
@@ -74,12 +106,29 @@ export class DiscordService {
         private readonly settings: SettingsService,
         private readonly playback: PlaybackEngine,
         private readonly iptv: IptvService,
-        private readonly events: EventEmitter
+        private readonly events: EventEmitter,
+        media?: MediaService
     ) {
         this.onboarding = new StreamerOnboarding({
             getClient: () => this.client,
             notify: () => this.emit(),
         });
+        if (media) {
+            this.setMediaService(media);
+        }
+        this.events.on('playback', state => {
+            this.handlePlaybackEvent(state as PlaybackStateDto);
+        });
+    }
+
+    /**
+     * Wires the media service used by the `/media` command. The app factory
+     * calls this so the service can stay optional in isolated tests.
+     *
+     * @param media - Multi-source media service
+     */
+    setMediaService(media: MediaService): void {
+        this.mediaCommands = new MediaCommandHandler(this.settings, media);
     }
 
     /**
@@ -195,6 +244,7 @@ export class DiscordService {
                           name: guild.name,
                           iconUrl: guild.iconURL({ size: 64 }),
                           allowedRoleIds: settings?.allowedRoleIds ?? [],
+                          voiceRoutes: settings?.voiceRoutes ?? {},
                           roles: guild.roles.cache
                               .filter(role => role.id !== guild.id)
                               .map(role => ({ id: role.id, name: role.name, color: role.color }))
@@ -358,6 +408,31 @@ export class DiscordService {
                             { name: 'programme', value: 'programme' }
                         )
                 ),
+            new SlashCommandBuilder()
+                .setName('media')
+                .setDescription('Browse and play on-demand media')
+                .addSubcommand(subcommand =>
+                    subcommand
+                        .setName('browse')
+                        .setDescription('Browse enabled media sources and libraries')
+                )
+                .addSubcommand(subcommand =>
+                    subcommand
+                        .setName('search')
+                        .setDescription('Search enabled media libraries')
+                        .addStringOption(option =>
+                            option
+                                .setName('query')
+                                .setDescription('Title or search text')
+                                .setRequired(true)
+                        )
+                )
+                .addSubcommand(subcommand =>
+                    subcommand.setName('queue').setDescription('View the media queue')
+                )
+                .addSubcommand(subcommand =>
+                    subcommand.setName('history').setDescription('View saved playback history')
+                ),
         ].map(command => command.toJSON());
 
         const rest = new REST({ version: '10' }).setToken(botToken);
@@ -371,6 +446,10 @@ export class DiscordService {
         }
         if (interaction.isButton()) {
             await this.handleButton(interaction);
+            return;
+        }
+        if (interaction.isStringSelectMenu()) {
+            await this.handleStringSelectMenu(interaction);
             return;
         }
         if (!interaction.isChatInputCommand()) {
@@ -400,6 +479,9 @@ export class DiscordService {
                 break;
             case 'refresh':
                 await this.handleRefresh(interaction);
+                break;
+            case 'media':
+                await this.handleMedia(interaction);
                 break;
             default:
                 break;
@@ -440,22 +522,28 @@ export class DiscordService {
 
     private async handleStream(interaction: ChatInputCommandInteraction): Promise<void> {
         const channelRefValue = interaction.options.getString('channel', true);
-        const member = interaction.member as GuildMember | null;
-        const voiceChannel = member?.voice.channel;
-        if (!voiceChannel || !interaction.guildId) {
+        if (!interaction.guildId) {
             await interaction.reply({
                 content: 'Join a voice channel first.',
                 flags: MessageFlags.Ephemeral,
             });
             return;
         }
-
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const member = interaction.member as GuildMember | null;
+        const voiceChannel = member?.voice.channel;
         const mediaChannel = this.playback
             .getMediaChannels()
             .find(channel => channel.name.toLowerCase() === channelRefValue.toLowerCase());
 
         if (mediaChannel?.sourceId != null) {
+            if (!voiceChannel) {
+                await interaction.reply({
+                    content: 'Join a voice channel first.',
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             const result = await this.playback.startPlaceholder(mediaChannel.sourceId, {
                 guildId: interaction.guildId,
                 voiceChannelId: voiceChannel.id,
@@ -466,10 +554,27 @@ export class DiscordService {
 
         const channel = findVisibleChannelByRef(this.db, channelRefValue);
         if (!channel) {
-            await interaction.editReply('Channel not found or not visible.');
+            await interaction.reply({
+                content: 'Channel not found or not visible.',
+                flags: MessageFlags.Ephemeral,
+            });
             return;
         }
 
+        const targetVoiceChannelId = this.resolveIptvVoiceChannel(
+            interaction.guildId,
+            channel,
+            voiceChannel?.id ?? null
+        );
+        if (!targetVoiceChannelId) {
+            await interaction.reply({
+                content: VOICE_ROUTING_HINT,
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const result = await this.playback.playIptv(
             {
                 id: channel.id,
@@ -479,9 +584,50 @@ export class DiscordService {
                 group: channel.groupTitle,
                 url: channel.streamUrl,
             },
-            { guildId: interaction.guildId, voiceChannelId: voiceChannel.id }
+            { guildId: interaction.guildId, voiceChannelId: targetVoiceChannelId }
         );
         await interaction.editReply(result.message);
+    }
+
+    private resolveIptvVoiceChannel(
+        guildId: string,
+        channel: {
+            name: string;
+            tvgId: string | null;
+            groupTitle: string | null;
+            sourceId: number;
+        },
+        memberVoiceChannelId: string | null
+    ): string | null {
+        if (memberVoiceChannelId) {
+            return memberVoiceChannelId;
+        }
+        return resolveAutoVoiceRouteForChannel(this.db, guildId, channel).voiceChannelId;
+    }
+
+    private async handleMedia(interaction: ChatInputCommandInteraction): Promise<void> {
+        if (!this.mediaCommands) {
+            await interaction.reply({
+                content: 'Media commands are not available yet.',
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+        await this.mediaCommands.handleCommand(interaction);
+    }
+
+    private async handleStringSelectMenu(interaction: StringSelectMenuInteraction): Promise<void> {
+        if (!this.canUse(interaction)) {
+            await interaction.reply({
+                content: 'You do not have permission to use this command.',
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+        if (!interaction.customId.startsWith('media:') || !this.mediaCommands) {
+            return;
+        }
+        await this.mediaCommands.handleSelect(interaction);
     }
 
     private async handleStop(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -631,7 +777,26 @@ export class DiscordService {
             previously_shown: row.previouslyShown ?? undefined,
         }));
 
-        const embeds = ProgrammeEmbedProcessor.generateProgrammeInfoEmbeds(channel.name, entries);
+        const builder = createAssetUrlBuilder(this.settings);
+        const logoUrl = resolveEmbedImageUrl(channel.logo);
+        const channelLogoUrl = logoUrl
+            ? builder.buildUrl({ kind: 'remote-image', url: logoUrl })
+            : null;
+        const futureEntries = entries
+            .filter(entry => entry.stop_timestamp >= now)
+            .sort((a, b) => a.start_timestamp - b.start_timestamp)
+            .slice(0, 10);
+        const currentProgramme = ProgrammeEmbedProcessor.getCurrentShow(futureEntries, now);
+        const artwork =
+            resolveEmbedImageUrl(currentProgramme?.image) ??
+            resolveEmbedImageUrl(currentProgramme?.icon);
+        const programmeImageUrl = artwork
+            ? builder.buildUrl({ kind: 'remote-image', url: artwork })
+            : null;
+        const embeds = ProgrammeEmbedProcessor.generateProgrammeInfoEmbeds(channel.name, entries, {
+            channelLogoUrl,
+            programmeImageUrl,
+        });
         if (embeds.length === 0) {
             await interaction.editReply('No upcoming programmes found for this channel.');
             return;
@@ -654,15 +819,20 @@ export class DiscordService {
             return;
         }
 
-        const member = interaction.member as GuildMember | null;
-        const voiceChannel = member?.voice.channel;
-        if (!voiceChannel || !interaction.guildId) {
-            await interaction.reply({
-                content: 'Join a voice channel first.',
-                flags: MessageFlags.Ephemeral,
-            });
+        if (interaction.customId.startsWith('media:')) {
+            if (!this.mediaCommands) {
+                await interaction.reply({
+                    content: 'Media commands are not available yet.',
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
+            await this.mediaCommands.handleButton(interaction);
             return;
         }
+
+        const member = interaction.member as GuildMember | null;
+        const voiceChannel = member?.voice.channel;
 
         if (interaction.customId === 'stop_stream') {
             await interaction.deferUpdate();
@@ -672,6 +842,13 @@ export class DiscordService {
         }
 
         if (interaction.customId.startsWith('play_media_')) {
+            if (!voiceChannel || !interaction.guildId) {
+                await interaction.reply({
+                    content: 'Join a voice channel first.',
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
             const sourceId = Number.parseInt(interaction.customId.replace('play_media_', ''), 10);
             await interaction.deferUpdate();
             const result = await this.playback.startPlaceholder(sourceId, {
@@ -683,10 +860,29 @@ export class DiscordService {
         }
 
         if (interaction.customId.startsWith('play_channel_')) {
+            if (!interaction.guildId) {
+                await interaction.reply({
+                    content: 'Join a voice channel first.',
+                    flags: MessageFlags.Ephemeral,
+                });
+                return;
+            }
             const id = Number.parseInt(interaction.customId.replace('play_channel_', ''), 10);
             const channel = listVisibleChannels(this.db, 5000).find(item => item.id === id);
             if (!channel) {
                 await interaction.reply({ content: 'Channel not found.', flags: MessageFlags.Ephemeral });
+                return;
+            }
+            const targetVoiceChannelId = this.resolveIptvVoiceChannel(
+                interaction.guildId,
+                channel,
+                voiceChannel?.id ?? null
+            );
+            if (!targetVoiceChannelId) {
+                await interaction.reply({
+                    content: VOICE_ROUTING_HINT,
+                    flags: MessageFlags.Ephemeral,
+                });
                 return;
             }
             await interaction.deferUpdate();
@@ -699,7 +895,7 @@ export class DiscordService {
                     group: channel.groupTitle,
                     url: channel.streamUrl,
                 },
-                { guildId: interaction.guildId, voiceChannelId: voiceChannel.id }
+                { guildId: interaction.guildId, voiceChannelId: targetVoiceChannelId }
             );
             await interaction.followUp({ content: result.message, flags: MessageFlags.Ephemeral });
             return;
@@ -727,6 +923,112 @@ export class DiscordService {
         }
     }
 
+    private handlePlaybackEvent(state: PlaybackStateDto): void {
+        const key = announcementDedupeKey(state);
+        if (!key || key === this.lastAnnouncementKey) {
+            return;
+        }
+        this.lastAnnouncementKey = key;
+        void this.announcePlayback(state);
+    }
+
+    private async announcePlayback(state: PlaybackStateDto): Promise<void> {
+        try {
+            const config = this.settings.getAnnouncements();
+            if (!config.enabled) {
+                return;
+            }
+            const channelId = config.channelId.trim();
+            if (!channelId) {
+                return;
+            }
+            const client = this.client;
+            if (!client?.isReady()) {
+                return;
+            }
+            const embed = this.buildAnnouncementEmbed(state);
+            if (!embed) {
+                return;
+            }
+            const channel = await client.channels.fetch(channelId);
+            if (!channel || !channel.isTextBased() || !('send' in channel)) {
+                logger.warn(`Announcement channel ${channelId} is not a text channel.`);
+                return;
+            }
+            const sendable = channel as unknown as {
+                send: (options: {
+                    embeds: EmbedBuilder[];
+                    allowedMentions: { parse: string[] };
+                }) => Promise<unknown>;
+            };
+            await sendable.send({ embeds: [embed], allowedMentions: { parse: [] } });
+        } catch (error) {
+            logger.warn(
+                `Stream announcement failed: ${redactSecrets(
+                    error instanceof Error ? error.message : String(error)
+                )}`
+            );
+        }
+    }
+
+    private buildAnnouncementEmbed(state: PlaybackStateDto): EmbedBuilder | null {
+        if (state.mode !== 'iptv' && state.mode !== 'media') {
+            return null;
+        }
+        const builder = createAssetUrlBuilder(this.settings);
+        if (state.mode === 'iptv') {
+            const channel =
+                state.iptvChannelId != null ? getChannelById(this.db, state.iptvChannelId) : undefined;
+            const programme = channel
+                ? getCurrentProgramme(this.db, channel, Date.now())
+                : undefined;
+            const logo = resolveEmbedImageUrl(channel?.logo);
+            const channelLogoUrl = logo
+                ? builder.buildUrl({ kind: 'remote-image', url: logo })
+                : null;
+            const artwork =
+                resolveEmbedImageUrl(programme?.image) ??
+                resolveEmbedImageUrl(programme?.icon);
+            const programmeImageUrl = artwork
+                ? builder.buildUrl({ kind: 'remote-image', url: artwork })
+                : null;
+            return buildIptvAnnouncementEmbed({
+                timeZone: this.settings.getUi().timezone,
+                channelName: state.title?.trim() || channel?.name || 'IPTV',
+                channelGroup: channel?.groupTitle ?? state.subtitle ?? null,
+                programme: programme
+                    ? {
+                          title: programme.title,
+                          description: programme.description,
+                          startMs: programme.startTimestamp * 1000,
+                          stopMs: programme.stopTimestamp * 1000,
+                      }
+                    : null,
+                channelLogoUrl,
+                programmeImageUrl,
+            });
+        }
+
+        const imageUrl =
+            state.sourceId != null && state.itemId
+                ? builder.buildUrl({
+                      kind: 'media-thumb',
+                      sourceId: state.sourceId,
+                      itemId: state.itemId,
+                      width: 640,
+                      height: 360,
+                  })
+                : null;
+        return buildMediaAnnouncementEmbed({
+            title: state.title?.trim() || 'Media',
+            showTitle: state.subtitle,
+            description: state.description,
+            sourceName: state.sourceName,
+            sourceKind: state.sourceKind,
+            imageUrl,
+        });
+    }
+
     private canUse(interaction: { guildId: string | null; memberPermissions?: { has: (flag: bigint) => boolean } | null; member?: unknown }): boolean {
         if (!interaction.guildId) {
             return false;
@@ -739,7 +1041,18 @@ export class DiscordService {
         if (!stored.enabled || stored.allowedRoleIds.length === 0) {
             return false;
         }
-        return member?.roles?.cache?.some(role => stored.allowedRoleIds.includes(role.id)) ?? false;
+        const roles = member?.roles as unknown;
+        if (Array.isArray(roles)) {
+            return roles.some(
+                role => typeof role === 'string' && stored.allowedRoleIds.includes(role)
+            );
+        }
+        const cache = (roles as { cache?: { some?: (fn: (role: { id: string }) => boolean) => boolean } })
+            ?.cache;
+        return (
+            cache?.some?.(role => stored.allowedRoleIds.includes(role.id)) ??
+            false
+        );
     }
 
     private emit(): void {

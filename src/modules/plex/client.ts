@@ -165,7 +165,8 @@ export class PlexClient {
             `/library/sections/${encodeURIComponent(key)}/all`,
             {
                 'X-Plex-Container-Start': start,
-                'X-Plex-Container-Size': size
+                'X-Plex-Container-Size': size,
+                includeFields: 'Genre'
             }
         );
         const items = readMetadata(container).map((raw) => this.normalizeItem(raw, key));
@@ -194,7 +195,8 @@ export class PlexClient {
             query: trimmed,
             limit: DEFAULT_SEARCH_LIMIT,
             'X-Plex-Container-Start': 0,
-            'X-Plex-Container-Size': DEFAULT_SEARCH_LIMIT
+            'X-Plex-Container-Size': DEFAULT_SEARCH_LIMIT,
+            includeFields: 'Genre'
         });
         const allowedLibraries = libraryKeys
             ? new Set(libraryKeys.map((key) => String(key)))
@@ -512,6 +514,7 @@ export class PlexClient {
             durationMs: toNumber(raw.duration),
             thumbUrl: ratingKey ? this.thumbnailUrl(ratingKey) : null,
             summary: raw.summary ?? null,
+            genres: tagNames(raw.Genre),
             index: toNumber(raw.index),
             parentIndex: toNumber(raw.parentIndex),
             leafCount: toNumber(raw.leafCount),
@@ -533,7 +536,6 @@ export class PlexClient {
             audienceRating: toNumber(raw.audienceRating),
             rating: toNumber(raw.rating),
             originallyAvailableAt: raw.originallyAvailableAt ?? null,
-            genres: tagNames(raw.Genre),
             directors: tagNames(raw.Director),
             writers: tagNames(raw.Writer),
             media,

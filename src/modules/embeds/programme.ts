@@ -1,6 +1,10 @@
 import { BaseEmbedProcessor } from './base';
 import { EmbedBuilder } from 'discord.js';
-import type { EmbedOptions, EmbedResult } from './types';
+import {
+    resolveEmbedImageUrl,
+    resolveProgrammeArtworkUrl,
+} from './images';
+import type { EmbedImageOptions, EmbedOptions, EmbedResult } from './types';
 import type { ChannelEntry, ProgrammeEntry } from '../../interfaces/iptv';
 
 /**
@@ -71,6 +75,11 @@ export class ProgrammeEmbedProcessor extends BaseEmbedProcessor<ProgrammeEntry> 
             embed.addFields({ name: 'Category', value: programme.category, inline: true });
         }
 
+        const artworkUrl = resolveProgrammeArtworkUrl(programme, options);
+        if (artworkUrl) {
+            embed.setImage(artworkUrl);
+        }
+
         return { embed };
     }
 
@@ -124,11 +133,13 @@ export class ProgrammeEmbedProcessor extends BaseEmbedProcessor<ProgrammeEntry> 
      * Generates a set of programme guide embeds for a channel
      * @param channelName - Name of the channel
      * @param channelProgrammes - List of programmes for the channel
+     * @param options - Optional signed image URLs or asset URL builder
      * @returns Array of embeds for the channel's programme guide
      */
     public static generateProgrammeInfoEmbeds(
         channelName: string,
-        channelProgrammes: ProgrammeEntry[]
+        channelProgrammes: ProgrammeEntry[],
+        options: EmbedImageOptions = {}
     ): EmbedBuilder[] {
         const now = Math.floor(Date.now() / 1000);
         const futureProgrammes = channelProgrammes
@@ -196,6 +207,17 @@ export class ProgrammeEmbedProcessor extends BaseEmbedProcessor<ProgrammeEntry> 
 
             if (isLive) {
                 mainEmbed.setColor('#FF0000'); // Red for live shows
+            }
+
+            const channelLogoUrl = resolveEmbedImageUrl(
+                options.channelLogoUrl ?? options.logoUrl
+            );
+            if (channelLogoUrl) {
+                mainEmbed.setThumbnail(channelLogoUrl);
+            }
+            const artworkUrl = resolveProgrammeArtworkUrl(currentShow, options);
+            if (artworkUrl) {
+                mainEmbed.setImage(artworkUrl);
             }
         }
 
