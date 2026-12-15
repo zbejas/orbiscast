@@ -81,11 +81,20 @@ jobs:
                   username: ${{ secrets.DOCKER_USERNAME }}
                   password: ${{ secrets.DOCKER_TOKEN }}
 
+            - name: Log in to GitHub Container Registry
+              uses: docker/login-action@v4
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
             - name: Extract metadata (tags, labels) for Docker
               id: meta
               uses: docker/metadata-action@v6
               with:
-                  images: zbejas/orbiscast
+                  images: |
+                      zbejas/orbiscast
+                      ghcr.io/${{ github.repository }}
                   tags: |
                       type=raw,value=${{ steps.release.outputs.version }}
                       type=raw,value=latest,enable=${{ steps.release.outputs.latest == 'true' }}

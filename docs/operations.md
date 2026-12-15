@@ -16,7 +16,7 @@ OrbisCast runs as one Node process that serves the WebUI, the API, the Discord c
 | `Dockerfile` | Two-stage build and runtime image |
 | `compose.yml` | Port, volume, and restart policy |
 | `.github/workflows/release.yml` | Version check, release verification, Docker call, and GitHub Release creation |
-| `.github/workflows/docker-publish.yml` | Reusable Docker Hub image build and publish workflow |
+| `.github/workflows/docker-publish.yml` | Reusable Docker Hub and GHCR image build and publish workflow |
 | `data/` | Database, keys, logs, and cache (not committed) |
 | `drizzle/` | Migrations applied on boot |
 
@@ -106,6 +106,7 @@ services:
       - ./data:/app/data
 ```
 
+- Images are published to Docker Hub (`docker.io/zbejas/orbiscast`) and GitHub Container Registry (`ghcr.io/zbejas/orbiscast`).
 - No `env_file` is needed. Configure everything in the WebUI. Pass the optional encoder or A/V sync variables through `environment:` if needed.
 - Put a legacy `.env` at `./data/.env` before the first start to import it once. Delete it after the import is logged.
 - The image uses `node:22-trixie-slim`, because `node-datachannel` needs GLIBC 2.38 or newer.
@@ -120,7 +121,7 @@ The root `package.json` `version` field is the only product version source.
 2. Merge to `master`. `.github/workflows/release.yml` runs when `package.json` or either release workflow changes.
 3. The version job checks GitHub Releases for tag `<version>`. If it exists, the run stops with no image or release changes.
 4. Verification runs `npm ci`, `npm run typecheck`, and `npm test`.
-5. `docker-publish.yml` builds and pushes `zbejas/orbiscast:<version>`, plus `latest` for stable new releases.
+5. `docker-publish.yml` builds and pushes `docker.io/zbejas/orbiscast:<version>` and `ghcr.io/zbejas/orbiscast:<version>`, plus `latest` for stable new releases.
 6. The release job creates tag `<version>` and the GitHub Release with generated notes, after the image push succeeds.
 
 - A release created with `GITHUB_TOKEN` does not trigger another workflow; `release.yml` calls `docker-publish.yml` directly.

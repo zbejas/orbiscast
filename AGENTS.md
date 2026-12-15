@@ -329,6 +329,6 @@ No required variables. `PORT` is optional. `ORBISCAST_VIDEO_ENCODER` accepts `au
 - Branch from `master`, keep commits scoped and descriptive.
 - CI runs typecheck and tests on pushes and pull requests.
 - Bump the version in root `package.json` in the PR that should ship. The release workflow does not bump versions.
-- `.github/workflows/release.yml` runs on `master` when `package.json` or either release workflow changes. It skips an existing GitHub Release, runs typecheck and tests, publishes the Docker Hub image through `docker-publish.yml`, then creates tag `<version>` and the GitHub Release. Editing `package.json` without a version bump is a no-op.
+- `.github/workflows/release.yml` runs on `master` when `package.json` or either release workflow changes. It skips an existing GitHub Release, runs typecheck and tests, publishes the Docker Hub and GHCR images through `docker-publish.yml`, then creates tag `<version>` and the GitHub Release. Editing `package.json` without a version bump is a no-op.
 - `workflow_dispatch` with `force` rebuilds and pushes the image for the version already in `package.json` without creating a second release or moving `latest`. Verification and the image build check out the existing release tag.
-- Docker Hub tags: `<version>` for every release; `latest` only for stable new releases through the release workflow. Manual release publication pushes `<version>` without moving `latest`.
+- Registry tags on Docker Hub and GHCR: `<version>` for every release; `latest` only for stable new releases through the release workflow. Manual release publication pushes `<version>` without moving `latest`.
