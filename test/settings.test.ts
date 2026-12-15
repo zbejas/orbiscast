@@ -32,10 +32,14 @@ describe('settings service', () => {
         expect(settings.getPlexConfig().channelName).toBe('Plex');
         expect(settings.getPlexConfig().defaultQuality).toBe('1080p-8');
         expect(publicSettings.stream.bitrateVideo).toBe(5000);
+        expect(publicSettings.stream.ffmpegProfile).toBe('default');
+        expect(publicSettings.stream.ffmpegMediaProfile).toBe('default');
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: false,
             autoSkipIntro: false,
+            subtitlePlaybackEnabled: true,
         });
+        expect(publicSettings.announcements).toEqual({ enabled: false, channelId: '' });
         expect(publicSettings.logLevel).toBe('info');
         expect(settings.getPlexClientIdentifier()).toMatch(/[0-9a-f-]{36}/);
     });
@@ -77,6 +81,7 @@ describe('settings service', () => {
         expect(publicSettings.playback).toEqual({
             autoplayNextEpisode: true,
             autoSkipIntro: true,
+            subtitlePlaybackEnabled: true,
         });
         expect(publicSettings.timezone).toBe('Europe/Ljubljana');
         expect(publicSettings.logLevel).toBe('debug');
@@ -90,7 +95,94 @@ describe('settings service', () => {
         expect(settings.getPlayback()).toEqual({
             autoplayNextEpisode: false,
             autoSkipIntro: true,
+            subtitlePlaybackEnabled: true,
         });
+    });
+
+    it('keeps omitted stream fields when applying a partial stream update', () => {
+        settings.update({
+            stream: {
+                bitrateVideo: 7000,
+                bitrateVideoMax: 9500,
+                minimizeLatency: false,
+                ffmpegProfile: 'recommended',
+                ffmpegMediaProfile: 'smooth',
+            },
+        });
+
+        settings.update({ stream: { bitrateVideo: 9000 } });
+
+        expect(settings.getStream()).toMatchObject({
+            bitrateVideo: 9000,
+            bitrateVideoMax: 9500,
+            minimizeLatency: false,
+            ffmpegProfile: 'recommended',
+            ffmpegMediaProfile: 'smooth',
+        });
+        expect(() => settings.update({ stream: { bitrateVideo: 100 } })).toThrow();
+    });
+
+    it('keeps omitted announcement fields when applying a partial announcement update', () => {
+        settings.update({ announcements: { enabled: true, channelId: '123456789012345678' } });
+
+        settings.update({ announcements: { enabled: true } });
+        expect(settings.getAnnouncements()).toEqual({
+            enabled: true,
+            channelId: '123456789012345678',
+        });
+
+        settings.update({ announcements: { channelId: '987654321098765432' } });
+        expect(settings.getAnnouncements()).toEqual({
+            enabled: true,
+            channelId: '987654321098765432',
+        });
+
+        expect(() => settings.update({ announcements: { channelId: 'not-numeric' } })).toThrow();
+    });
+
+    it('rejects invalid partial auth updates', () => {
+        expect(() =>
+            settings.update({ auth: { enabled: 'yes' as never } })
+        ).toThrow();
+        expect(settings.getPublic().auth.enabled).toBe(false);
+    });
+
+    it('persists FFmpeg profiles and maps legacy profile names to default', () => {
+        settings.update({
+            stream: { ffmpegProfile: 'recommended', ffmpegMediaProfile: 'smooth' },
+        });
+        expect(settings.getStream().ffmpegProfile).toBe('recommended');
+        expect(settings.getStream().ffmpegMediaProfile).toBe('smooth');
+
+        const reloaded = new SettingsService(connection.db, loadOrCreateKeys(dir));
+        expect(reloaded.getStream().ffmpegProfile).toBe('recommended');
+        expect(reloaded.getStream().ffmpegMediaProfile).toBe('smooth');
+
+        settings.update({ stream: { ffmpegProfile: 'segmentarr' as never } });
+        expect(settings.getStream().ffmpegProfile).toBe('default');
+        settings.update({ stream: { ffmpegMediaProfile: 'custom' as never } });
+        expect(settings.getStream().ffmpegMediaProfile).toBe('default');
+
+        expect(() =>
+            settings.update({ stream: { ffmpegProfile: 'invalid' as never } })
+        ).toThrow();
+    });
+
+    it('validates stream bounds with the backend limits', () => {
+        settings.update({
+            stream: {
+                bitrateVideo: 50_000,
+                bitrateVideoMax: 50_000,
+                defaultStreamTimeout: 720,
+            },
+        });
+        expect(settings.getStream().bitrateVideo).toBe(50_000);
+        expect(settings.getStream().defaultStreamTimeout).toBe(720);
+
+        expect(() => settings.update({ stream: { bitrateVideo: 50_001 } })).toThrow();
+        expect(() => settings.update({ stream: { bitrateVideoMax: 50_001 } })).toThrow();
+        expect(() => settings.update({ stream: { defaultStreamTimeout: 721 } })).toThrow();
+        expect(() => settings.update({ stream: { defaultStreamTimeout: 0 } })).toThrow();
     });
 
     it('persists the media source tab order in settings', () => {
@@ -125,6 +217,38 @@ describe('settings service', () => {
 
     it('rejects invalid quality values', () => {
         expect(() => settings.update({ plex: { defaultQuality: '8k' as never } })).toThrow();
+    });
+
+    it('imports legacy FFmpeg profile environment variables once', async () => {
+        const { writeFileSync } = await import('node:fs');
+        const { importLegacyEnv } = await import('../src/modules/setup/import-env');
+        const envDir = mkdtempSync(join(tmpdir(), 'orbiscast-settings-env-'));
+        const envConnection = openDatabase(envDir);
+        try {
+            runMigrations(envConnection.db);
+            const envSettings = new SettingsService(envConnection.db, loadOrCreateKeys(envDir));
+            writeFileSync(
+                join(envDir, '.env'),
+                [
+                    'FFMPEG_PROFILE=recommended',
+                    'FFMPEG_MEDIA_PROFILE=smooth',
+                    'MINIMIZE_LATENCY=true',
+                ].join('\n')
+            );
+            const result = importLegacyEnv({
+                db: envConnection.db,
+                sqlite: envConnection.sqlite,
+                settings: envSettings,
+                cwd: envDir,
+            });
+            expect(result.imported).toBe(true);
+            expect(envSettings.getStream().ffmpegProfile).toBe('recommended');
+            expect(envSettings.getStream().ffmpegMediaProfile).toBe('smooth');
+            expect(envSettings.getStream().minimizeLatency).toBe(true);
+        } finally {
+            envConnection.close();
+            rmSync(envDir, { recursive: true, force: true });
+        }
     });
 
     it('clears a token with an empty string', () => {

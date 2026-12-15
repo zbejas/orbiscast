@@ -9,6 +9,7 @@ import {
 import { buildStopSessionUrl, buildTranscodeDecisionUrl, buildTranscodeUrl } from '../../plex/transcode';
 import type { MediaSourceKind } from '../../../shared/types';
 import { AuthProxy } from '../auth-proxy';
+import { selectAudioStream } from '../audio-selection';
 import type {
     MediaItem,
     MediaItemDetail,
@@ -117,6 +118,9 @@ export class PlexProvider implements MediaProvider {
             input.item.streams,
             input.subtitleStreamIndex
         );
+        const audioSelection = selectAudioStream(input.item.streams);
+        const audioStreamId =
+            audioSelection && audioSelection.streamId > 0 ? audioSelection.streamId : null;
         await this.selectStreams(input.item.partId, subtitleStreamId);
         const url = buildTranscodeUrl({
             baseUrl: proxyBase,
@@ -127,6 +131,7 @@ export class PlexProvider implements MediaProvider {
             partIndex: 0,
             quality: input.quality,
             subtitleStreamId,
+            audioStreamId,
             offsetSeconds: input.offsetSeconds,
             sessionId: input.sessionId,
         });
@@ -234,6 +239,7 @@ export class PlexProvider implements MediaProvider {
             year: item.year,
             durationMs: item.durationMs,
             summary: item.summary,
+            genres: item.genres,
         };
     }
 
@@ -249,17 +255,22 @@ export class PlexProvider implements MediaProvider {
         const intro = detail.markers.find(
             marker => marker.type === 'intro' && marker.startMs !== null && marker.endMs !== null
         );
+        // Playback always targets media 0 / part 0. Only expose streams from
+        // that primary part so audio and subtitle selection cannot pick a
+        // global stream id from a different media version or part.
+        const primaryPart = detail.media[0]?.parts[0];
+        const streams = primaryPart ? primaryPart.streams : detail.streams;
         return {
             ...this.toItem(detail, detail.libraryKey),
             mediaSourceId: detail.media[0] ? String(detail.media[0].id) : null,
-            partId: detail.media[0]?.parts[0] ? String(detail.media[0].parts[0].id) : null,
+            partId: primaryPart ? String(primaryPart.id) : null,
             showItemId: detail.showRatingKey,
             seasonItemId: detail.seasonRatingKey,
             intro:
                 intro && intro.startMs !== null && intro.endMs !== null
                     ? { startMs: intro.startMs, endMs: intro.endMs }
                     : null,
-            streams: detail.streams.map(stream => this.toStream(stream)),
+            streams: streams.map(stream => this.toStream(stream)),
         };
     }
 
@@ -269,7 +280,7 @@ export class PlexProvider implements MediaProvider {
             index: stream.index,
             type: stream.type === 'audio' || stream.type === 'subtitle' ? stream.type : 'video',
             codec: stream.codec,
-            language: stream.language,
+            language: stream.language ?? stream.languageCode ?? stream.languageTag,
             displayTitle: stream.displayTitle ?? stream.title,
             default: stream.default,
             forced: stream.forced,

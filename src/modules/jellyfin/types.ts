@@ -15,6 +15,7 @@ export interface JellyfinRawItem {
     ProductionYear?: number;
     RunTimeTicks?: number;
     Overview?: string;
+    Genres?: string[];
     CollectionType?: string;
     ImageTags?: Record<string, string>;
     MediaSources?: JellyfinRawMediaSource[];

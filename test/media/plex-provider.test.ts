@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlexProvider } from '../../src/modules/media/providers/plex';
 import type { MediaItemDetail } from '../../src/modules/media/types';
 
@@ -15,12 +15,24 @@ function detail(): MediaItemDetail {
         year: 2024,
         durationMs: 2_655_392,
         summary: null,
+        genres: ['Science Fiction', 'Drama'],
         mediaSourceId: '274479',
         partId: '363332',
         showItemId: '11230',
         seasonItemId: '11231',
         intro: null,
         streams: [
+            {
+                id: 100,
+                index: 1,
+                type: 'audio',
+                codec: 'aac',
+                language: 'English',
+                displayTitle: 'English',
+                default: true,
+                forced: false,
+                burnable: false
+            },
             {
                 id: 1730614,
                 index: 2,
@@ -57,6 +69,44 @@ afterEach(async () => {
             server => new Promise<void>(resolve => server.close(() => resolve()))
         )
     );
+    vi.unstubAllGlobals();
+});
+
+describe('PlexProvider genre mapping', () => {
+    it('maps Plex Genre tags onto provider items', async () => {
+        const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+            MediaContainer: {
+                size: 1,
+                totalSize: 1,
+                Metadata: [
+                    {
+                        ratingKey: '1001',
+                        type: 'movie',
+                        title: 'Fixture Movie',
+                        summary: 'A fixture.',
+                        Genre: [{ tag: 'Drama' }, { tag: 'Science Fiction' }],
+                    },
+                ],
+            },
+        }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        const provider = new PlexProvider({
+            baseUrl: 'http://plex.test:32400',
+            token: 'fixture-token',
+            clientIdentifier: 'fixture-client',
+        });
+        providers.push(provider);
+        const page = await provider.getLibraryItems('10', 0, 1);
+
+        expect(page.items[0]?.genres).toEqual(['Drama', 'Science Fiction']);
+        const requestUrl = String(fetchMock.mock.calls[0]?.[0]);
+        expect(requestUrl).toContain('includeFields=Genre');
+        expect(requestUrl).not.toContain('fixture-token');
+    });
 });
 
 describe('PlexProvider subtitle selection', () => {
@@ -91,10 +141,12 @@ describe('PlexProvider subtitle selection', () => {
         const selection = new URL(requests[0] ?? "", `http://127.0.0.1:${address.port}`);
         expect(selection.pathname).toBe('/library/parts/363332');
         expect(selection.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(selection.searchParams.has('audioStreamID')).toBe(false);
 
         const decision = new URL(requests[1] ?? "", `http://127.0.0.1:${address.port}`);
         expect(decision.pathname).toBe('/video/:/transcode/universal/decision');
         expect(decision.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(decision.searchParams.get('audioStreamID')).toBe('100');
         expect(decision.searchParams.get('session')).toBe('session-1');
         expect(decision.searchParams.get('subtitles')).toBe('burn');
 
@@ -102,6 +154,7 @@ describe('PlexProvider subtitle selection', () => {
         expect(url.pathname).toBe('/video/:/transcode/universal/start.mkv');
         expect(url.searchParams.get('subtitles')).toBe('burn');
         expect(url.searchParams.get('subtitleStreamID')).toBe('1730625');
+        expect(url.searchParams.get('audioStreamID')).toBe('100');
         expect(url.searchParams.get('subtitleSize')).toBe('100');
     });
 
@@ -146,5 +199,77 @@ describe('PlexProvider subtitle selection', () => {
         expect(url.searchParams.get('subtitles')).toBe('none');
         expect(url.searchParams.get('subtitleStreamID')).toBe('0');
         expect(url.searchParams.has('subtitleSize')).toBe(false);
+        expect(url.searchParams.get('audioStreamID')).toBe('100');
+    });
+
+    it('requests the global stream id for a preferred English audio track', async () => {
+        const requests: string[] = [];
+        const server = createServer((req, res) => {
+            requests.push(req.url ?? '');
+            res.writeHead(200, { 'Content-Type': 'text/plain' });
+            res.end('');
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+        servers.push(server);
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('No test address');
+
+        const provider = new PlexProvider({
+            baseUrl: `http://127.0.0.1:${address.port}`,
+            token: 'fixture-token',
+            clientIdentifier: 'fixture-client'
+        });
+        providers.push(provider);
+
+        const item = detail();
+        item.streams = [
+            {
+                id: 200,
+                index: 1,
+                type: 'audio',
+                codec: 'ac3',
+                language: 'jpn',
+                displayTitle: 'Japanese 5.1',
+                default: true,
+                forced: false,
+                burnable: false
+            },
+            {
+                id: 201,
+                index: 2,
+                type: 'audio',
+                codec: 'aac',
+                language: 'eng',
+                displayTitle: 'English 2.0',
+                default: false,
+                forced: false,
+                burnable: false
+            },
+            {
+                id: 1730614,
+                index: 3,
+                type: 'subtitle',
+                codec: 'ass',
+                language: 'English',
+                displayTitle: 'English',
+                default: true,
+                forced: false,
+                burnable: true
+            }
+        ];
+
+        const prepared = await provider.preparePlayback({
+            item,
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 0,
+            sessionId: 'session-3'
+        });
+
+        const selection = new URL(requests[0] ?? '', `http://127.0.0.1:${address.port}`);
+        expect(selection.pathname).toBe('/library/parts/363332');
+        expect(selection.searchParams.has('audioStreamID')).toBe(false);
+        const url = new URL(prepared.url);
+        expect(url.searchParams.get('audioStreamID')).toBe('201');
     });
 });

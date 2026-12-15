@@ -1,6 +1,17 @@
 export type PlaybackMode = 'idle' | 'placeholder' | 'iptv' | 'media';
 
-export type MediaSourceKind = 'plex' | 'jellyfin';
+export type MediaSourceKind = 'plex' | 'jellyfin' | 'emby';
+
+export const FFMPEG_PROFILES = [
+    'default',
+    'smooth',
+    'low-latency',
+    'quality',
+    'iptv-resilience',
+    'recommended',
+] as const;
+
+export type FfmpegProfile = (typeof FFMPEG_PROFILES)[number];
 
 export type MediaQuality = '720p-4' | '1080p-8' | '1080p-12' | '4k-20';
 
@@ -22,6 +33,7 @@ export interface PlaybackStateDto {
     mode: PlaybackMode;
     title: string | null;
     subtitle: string | null;
+    description?: string | null;
     posterUrl: string | null;
     guildId: string | null;
     guildName: string | null;
@@ -40,6 +52,10 @@ export interface PlaybackStateDto {
     sourceId: number | null;
     sourceName: string | null;
     sourceKind: MediaSourceKind | null;
+    /** Provider item id for active on-demand playback. */
+    itemId?: string | null;
+    /** IPTV channel id for active live playback. */
+    iptvChannelId?: number | null;
 }
 
 export interface SourceDto {
@@ -65,9 +81,19 @@ export interface ChannelDto {
     group: string | null;
     tvgId: string | null;
     visible: boolean;
-    kind: 'iptv' | 'plex' | 'jellyfin';
+    kind: 'iptv' | 'plex' | 'jellyfin' | 'emby';
     nowPlaying: string | null;
     next: string | null;
+}
+
+export interface ChannelGroupVisibilityDto {
+    sourceId: number;
+    sourceName: string;
+    group: string;
+    /** Explicit group default, or null when the group has no saved default. */
+    visible: boolean | null;
+    channelCount: number;
+    visibleCount: number;
 }
 
 export interface ProgrammeDto {
@@ -79,6 +105,8 @@ export interface ProgrammeDto {
     start: number;
     stop: number;
     category: string | null;
+    icon: string | null;
+    image: string | null;
 }
 
 export interface RoleDto {
@@ -98,6 +126,7 @@ export interface GuildDto {
     name: string;
     iconUrl: string | null;
     allowedRoleIds: string[];
+    voiceRoutes: import('./voice-routes').VoiceRoutesDto;
     roles: RoleDto[];
     voiceChannels: VoiceChannelDto[];
 }
@@ -169,6 +198,7 @@ export interface MediaItemDto {
     durationMs: number | null;
     thumbUrl: string | null;
     summary: string | null;
+    genres: string[];
 }
 
 /** One page of a paginated media library browse. */
@@ -268,12 +298,22 @@ export interface SettingsDto {
         minimizeLatency: boolean;
         disableTranscode: boolean;
         defaultStreamTimeout: number;
+        ffmpegProfile: FfmpegProfile;
+        ffmpegMediaProfile: FfmpegProfile;
     };
     playback: {
         /** Queue the next episode when the current one ends. */
         autoplayNextEpisode: boolean;
         /** Skip a Plex intro marker when playback reaches it. */
         autoSkipIntro: boolean;
+        /** Master switch for subtitle selection and burn-in. */
+        subtitlePlaybackEnabled: boolean;
+    };
+    announcements: {
+        /** Post a Discord embed when a stream starts. Defaults to off. */
+        enabled: boolean;
+        /** Discord channel id for stream-start announcements. */
+        channelId: string;
     };
     auth: {
         enabled: boolean;

@@ -149,7 +149,7 @@ export default function SetupPage() {
             id: 'media',
             title: 'Connect a media server',
             description:
-                'Add a Plex or Jellyfin server and enable the libraries you want to browse. This powers the on-demand channels.',
+                'Add a Plex, Jellyfin, or Emby server and enable the libraries you want to browse. This powers the on-demand channels.',
             status: mediaConnected
                 ? 'Connected'
                 : status.mediaConfigured

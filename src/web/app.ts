@@ -13,13 +13,17 @@ import {
     getChannelById,
     getChannelDto,
     getGuildSettings,
+    getProgrammeById,
     getSource,
     listChannelGroups,
+    listGroupVisibility,
     listSources,
     listVisibleChannels,
     queryChannels,
     queryProgrammes,
     setChannelVisibility,
+    setGroupVisibility,
+    setGuildVoiceRoutes,
     updateSource,
     upsertGuildSettings,
 } from '../modules/database/repo';
@@ -30,13 +34,22 @@ import type { DiscordService } from '../modules/discord/service';
 import type { MediaService } from '../modules/media/service';
 import { getLogs, subscribeLogs } from '../utils/log-bus';
 import { configureLogger, getLogger } from '../utils/logger';
+import { getDateKey, getDayBounds, isValidDateKey, resolveTimeZone } from '../utils/timezone';
 import { AuthSetupError, AuthValidationError } from '../modules/auth/setup';
 import { AuthenticationRequiredError } from '../modules/auth';
 import { PlexError } from '../modules/plex';
 import { JellyfinError } from '../modules/jellyfin/client';
+import { EmbyError } from '../modules/emby/client';
 import { isAPIError } from 'better-auth/api';
 import type { AuthAdapter } from './auth';
+import { createPublicAssetRouter, proxyRemoteImageForApi } from './public-assets';
 import type { MediaQuality, PlaybackStateDto, QueueItemDto } from '../shared/types';
+import { VOICE_ROUTE_CATEGORIES, type VoiceRoutesDto } from '../shared/voice-routes';
+import {
+    buildVoiceRoutingContext,
+    getCurrentProgramme,
+} from '../modules/discord/auto-routing';
+import { resolvePlaybackVoiceChannel } from '../modules/discord/voice-routing';
 
 const logger = getLogger();
 
@@ -76,6 +89,12 @@ const visibilitySchema = z.object({
     visible: z.boolean(),
 });
 
+const groupVisibilitySchema = z.object({
+    sourceId: z.number().int().positive(),
+    group: z.string().trim().min(1).max(300),
+    visible: z.boolean(),
+});
+
 const tokenSchema = z
     .object({
         botToken: z.string().min(1).optional(),
@@ -93,9 +112,30 @@ const playbackSchema = z.object({
     voiceChannelId: z.string().min(1),
 });
 
-const iptvPlaybackSchema = playbackSchema.extend({
+const iptvPlaybackSchema = z.object({
+    guildId: z.string().min(1),
+    voiceChannelId: z.string().min(1).optional(),
     channelId: z.number().int().positive(),
 });
+
+const voiceRoutesSchema = z
+    .object(
+        Object.fromEntries(
+            VOICE_ROUTE_CATEGORIES.map(category => [
+                category.key,
+                z
+                    .string()
+                    .trim()
+                    .min(1)
+                    .max(32)
+                    .regex(/^\d+$/, 'Voice channel id must be numeric')
+                    .optional(),
+            ])
+        )
+    )
+    .strict();
+
+const voiceRoutesUpdateSchema = z.object({ routes: voiceRoutesSchema }).strict();
 
 const mediaQualitySchema = z.enum(['720p-4', '1080p-8', '1080p-12', '4k-20']);
 
@@ -105,7 +145,7 @@ const subtitleModeSchema = z
 
 const mediaSourceSchema = z
     .object({
-        kind: z.enum(['plex', 'jellyfin']),
+        kind: z.enum(['plex', 'jellyfin', 'emby']),
         name: z.string().min(1).max(120),
         serverUrl: urlSchema,
         token: z.string().min(1),
@@ -149,6 +189,7 @@ const mediaPlaySchema = playbackSchema
 export function createApp(services: AppServices) {
     const app = express();
     const webDist = join(process.cwd(), 'web', 'dist');
+    services.discord.setMediaService(services.media);
 
     app.disable('x-powered-by');
     app.use(
@@ -481,45 +522,113 @@ export function createApp(services: AppServices) {
         res.json({ groups: listChannelGroups(services.db, sourceId) });
     });
 
+    app.get('/api/channels/group-visibility', (req, res) => {
+        const sourceId = parseIntParam(req.query.sourceId);
+        res.json(listGroupVisibility(services.db, sourceId));
+    });
+
+    app.patch('/api/channels/group-visibility', (req, res) => {
+        const input = groupVisibilitySchema.parse(req.body);
+        if (!getSource(services.db, input.sourceId)) {
+            res.status(404).json({ error: { code: 'not_found', message: 'Source not found' } });
+            return;
+        }
+        const updated = setGroupVisibility(services.db, input.sourceId, input.group, input.visible);
+        services.events.emit('sources', listSources(services.db));
+        const group =
+            listGroupVisibility(services.db, input.sourceId).find(entry => entry.group === input.group) ?? null;
+        res.json({ updated, group });
+    });
+
+    app.get('/api/channels/:id/logo', async (req, res) => {
+        const id = Number.parseInt(req.params.id, 10);
+        const channel = Number.isFinite(id) ? getChannelById(services.db, id) : undefined;
+        if (!channel) {
+            res.status(404).json({ error: { code: 'not_found', message: 'Channel not found' } });
+            return;
+        }
+        await proxyRemoteImageForApi(req, res, channel.logo);
+    });
+
+    app.get('/api/guide/programmes/:id/artwork', async (req, res) => {
+        const id = Number.parseInt(req.params.id, 10);
+        const programme = Number.isFinite(id) ? getProgrammeById(services.db, id) : undefined;
+        if (!programme) {
+            res.status(404).json({ error: { code: 'not_found', message: 'Programme not found' } });
+            return;
+        }
+        await proxyRemoteImageForApi(req, res, programme.image || programme.icon);
+    });
+
     app.get('/api/guide', (req, res) => {
-        const day = typeof req.query.day === 'string' ? req.query.day : new Date().toISOString().slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+        const timeZone = resolveTimeZone(services.settings.getUi().timezone);
+        const day = typeof req.query.day === 'string' ? req.query.day : getDateKey(Date.now(), timeZone);
+        if (!isValidDateKey(day)) {
             res.status(400).json({ error: { code: 'invalid_day', message: 'day must be YYYY-MM-DD' } });
             return;
         }
-        const dayStart = new Date(`${day}T00:00:00`).getTime();
-        const nextDay = new Date(dayStart);
-        nextDay.setDate(nextDay.getDate() + 1);
-        const dayEnd = nextDay.getTime();
-        const channels = queryChannels(services.db, {
-            visibility: 'visible',
-            pageSize: 200,
-        }).items;
-        const tvgIds = channels
-            .map(channel => channel.tvgId)
-            .filter((tvgId): tvgId is string => Boolean(tvgId));
+        const { start: dayStart, end: dayEnd } = getDayBounds(day, timeZone);
+        const channels: ReturnType<typeof queryChannels>['items'] = [];
+        const seenChannels = new Set<number>();
+        const maxGuideChannels = 5000;
+        for (let page = 1; channels.length < maxGuideChannels; page += 1) {
+            const result = queryChannels(services.db, {
+                visibility: 'visible',
+                page,
+                pageSize: 200,
+            });
+            for (const channel of result.items) {
+                if (seenChannels.has(channel.id)) continue;
+                seenChannels.add(channel.id);
+                channels.push(channel);
+                if (channels.length >= maxGuideChannels) break;
+            }
+            if (result.items.length === 0 || channels.length >= result.total) break;
+        }
+        const tvgIds = [
+            ...new Set(
+                channels
+                    .map(channel => channel.tvgId)
+                    .filter((tvgId): tvgId is string => Boolean(tvgId))
+            ),
+        ];
+        const channelSourcesByTvgId = new Map<string, Set<number>>();
+        for (const channel of channels) {
+            if (!channel.tvgId || channel.sourceId == null) continue;
+            const sources = channelSourcesByTvgId.get(channel.tvgId) ?? new Set<number>();
+            sources.add(channel.sourceId);
+            channelSourcesByTvgId.set(channel.tvgId, sources);
+        }
         const rows =
             tvgIds.length > 0
                 ? queryProgrammes(services.db, {
                       start: Math.floor(dayStart / 1000),
                       end: Math.ceil(dayEnd / 1000),
                       channelTvgIds: tvgIds,
-                  })
+                  }).filter(row => channelSourcesByTvgId.get(row.channelTvgId)?.has(row.sourceId))
                 : [];
         res.json({
             dayStart,
             dayEnd,
-            channels,
-            programmes: rows.map(row => ({
-                id: row.id,
-                sourceId: row.sourceId,
-                channelTvgId: row.channelTvgId,
-                title: row.title,
-                description: row.description,
-                start: row.startTimestamp * 1000,
-                stop: row.stopTimestamp * 1000,
-                category: row.category || null,
+            channels: channels.map(channel => ({
+                ...channel,
+                logo: channel.logo ? `/api/channels/${channel.id}/logo` : null,
             })),
+            programmes: rows.map(row => {
+                const artwork = row.image || row.icon ? `/api/guide/programmes/${row.id}/artwork` : null;
+                return {
+                    id: row.id,
+                    sourceId: row.sourceId,
+                    channelTvgId: row.channelTvgId,
+                    title: row.title,
+                    description: row.description,
+                    start: row.startTimestamp * 1000,
+                    stop: row.stopTimestamp * 1000,
+                    category: row.category || null,
+                    icon: artwork,
+                    image: artwork,
+                };
+            }),
         });
     });
 
@@ -670,6 +779,17 @@ export function createApp(services: AppServices) {
         res.json({ ...guild, allowedRoleIds: input.roleIds });
     });
 
+    app.put('/api/discord/guilds/:id/voice-routes', (req, res) => {
+        const input = voiceRoutesUpdateSchema.parse(req.body);
+        const stored = setGuildVoiceRoutes(
+            services.db,
+            req.params.id,
+            input.routes as VoiceRoutesDto
+        );
+        services.events.emit('discord', services.discord.getStatus());
+        res.json({ routes: stored.voiceRoutes });
+    });
+
     app.get('/api/playback', (_req, res) => {
         res.json(services.playback.getState());
     });
@@ -707,6 +827,32 @@ export function createApp(services: AppServices) {
             res.status(404).json({ error: { code: 'not_found', message: 'Channel not found or not visible' } });
             return;
         }
+
+        const requestedChannel = input.voiceChannelId?.trim();
+        let voiceChannelId: string | null;
+        if (requestedChannel && requestedChannel.toLowerCase() !== 'auto') {
+            voiceChannelId = requestedChannel;
+        } else {
+            const stored = getGuildSettings(services.db, input.guildId);
+            const programme = getCurrentProgramme(services.db, channel);
+            const resolved = resolvePlaybackVoiceChannel({
+                routes: stored.voiceRoutes,
+                explicitVoiceChannelId: input.voiceChannelId,
+                context: buildVoiceRoutingContext(channel, programme),
+            });
+            voiceChannelId = resolved.voiceChannelId;
+        }
+        if (!voiceChannelId) {
+            res.status(409).json({
+                error: {
+                    code: 'voice_route_not_configured',
+                    message:
+                        'No automatic voice route matched this channel. Configure voice routes in the Discord settings or choose a voice channel.',
+                },
+            });
+            return;
+        }
+
         const result = await services.playback.playIptv(
             {
                 id: channel.id,
@@ -716,15 +862,23 @@ export function createApp(services: AppServices) {
                 group: channel.groupTitle,
                 url: channel.streamUrl,
             },
-            { guildId: input.guildId, voiceChannelId: input.voiceChannelId }
+            { guildId: input.guildId, voiceChannelId }
         );
-        res.status(result.ok ? 200 : 409).json(result);
+        if (!result.ok) {
+            res.status(409).json({ error: { code: 'playback_conflict', message: result.message } });
+            return;
+        }
+        res.json(result);
     });
 
     app.post('/api/playback/media', async (req, res) => {
         const input = playbackSchema.parse(req.body);
         const result = await services.playback.playMedia(input);
-        res.status(result.ok ? 200 : 409).json(result);
+        if (!result.ok) {
+            res.status(409).json({ error: { code: 'playback_conflict', message: result.message } });
+            return;
+        }
+        res.json(result);
     });
 
     app.get('/api/media/sources', (_req, res) => {
@@ -822,7 +976,11 @@ export function createApp(services: AppServices) {
         const schema = z.object({ mode: subtitleModeSchema }).strict();
         const input = schema.parse(req.body);
         const result = await services.media.setSubtitleMode(String(input.mode));
-        res.status(result.ok ? 200 : 409).json(result);
+        if (!result.ok) {
+            res.status(409).json({ error: { code: 'subtitle_unavailable', message: result.message } });
+            return;
+        }
+        res.json(result);
     });
 
     app.get('/api/media/queue', (_req, res) => {
@@ -1021,6 +1179,14 @@ export function createApp(services: AppServices) {
         });
     });
 
+    app.use(
+        '/embed/assets',
+        createPublicAssetRouter({
+            settings: services.settings,
+            media: services.media,
+        })
+    );
+
     app.use(express.static(webDist, { index: false }));
     app.use((req, res, next) => {
         if (req.method !== 'GET' || req.path.startsWith('/api')) {
@@ -1061,7 +1227,7 @@ export function createApp(services: AppServices) {
             });
             return;
         }
-        if (error instanceof PlexError || error instanceof JellyfinError) {
+        if (error instanceof PlexError || error instanceof JellyfinError || error instanceof EmbyError) {
             res.status(502).json({
                 error: { code: error.code.toLowerCase(), message: error.message },
             });

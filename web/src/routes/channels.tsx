@@ -33,9 +33,11 @@ import {
 import {
     useBulkChannelVisibility,
     useChannels,
+    useGroupVisibility,
     useMediaChannels,
     usePlayback,
     useSetChannelVisibility,
+    useSetGroupVisibility,
     useSources,
 } from '@/lib/hooks';
 import type { ChannelVisibilityFilter } from '@/lib/types';
@@ -73,7 +75,9 @@ export default function ChannelsPage() {
 
     const sources = useSources();
     const channels = useChannels(query);
+    const groupVisibility = useGroupVisibility(sourceId);
     const setVisible = useSetChannelVisibility();
+    const setGroupVisibility = useSetGroupVisibility();
     const bulk = useBulkChannelVisibility();
     const playback = usePlayback();
     const mediaChannels = useMediaChannels();
@@ -288,7 +292,11 @@ export default function ChannelsPage() {
                                         <div className="flex flex-wrap items-center gap-2">
                                             <p className="text-base font-semibold text-text">{channel.name}</p>
                                             <StatusPill tone="plex" dot={false}>
-                                                {channel.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'}
+                                                {channel.kind === 'jellyfin'
+                                                    ? 'Jellyfin'
+                                                    : channel.kind === 'emby'
+                                                      ? 'Emby'
+                                                      : 'Plex'}
                                             </StatusPill>
                                             <span className="inline-flex min-h-6 items-center gap-1 rounded-full border border-border/60 bg-raised/50 px-2 text-[11px] font-medium text-text-muted">
                                                 <Pin size={11} aria-hidden="true" />
@@ -345,6 +353,7 @@ export default function ChannelsPage() {
                                 value={String(sourceId)}
                                 onChange={(event) => {
                                     setSourceId(event.target.value === 'all' ? 'all' : Number(event.target.value));
+                                    setGroup('all');
                                     setPage(1);
                                 }}
                             >
@@ -421,6 +430,118 @@ export default function ChannelsPage() {
                             </button>
                         </div>
                     </div>
+                </section>
+
+                <section className="overflow-hidden rounded-[28px] border border-border/60 bg-surface">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 px-5 py-4">
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-semibold text-text">Group visibility</h2>
+                            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-text-muted">
+                                Toggle a whole group at once. The choice is saved as the default for new
+                                channels from that group, while existing channels keep their own setting
+                                until you toggle the group.
+                            </p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-raised/60 px-2.5 py-1 font-mono text-[11px] tabular-nums text-text-muted">
+                            {groupVisibility.data ? `${formatCount(groupVisibility.data.length)} groups` : ''}
+                        </span>
+                    </div>
+                    {groupVisibility.isPending ? (
+                        <div className="space-y-2 p-4" aria-hidden="true">
+                            <div className="h-9 w-full animate-pulse rounded-md bg-raised/60" />
+                            <div className="h-9 w-full animate-pulse rounded-md bg-raised/60" />
+                        </div>
+                    ) : groupVisibility.isError ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-text-muted">
+                            <span>Group defaults could not load.</span>
+                            <button
+                                type="button"
+                                className={buttonStyles({ variant: 'secondary', size: 'sm' })}
+                                onClick={() => void groupVisibility.refetch()}
+                            >
+                                Try again
+                            </button>
+                        </div>
+                    ) : groupVisibility.data && groupVisibility.data.length === 0 ? (
+                        <p className="px-5 py-4 text-xs text-text-muted">
+                            No groups yet. Refresh a source to populate channel groups.
+                        </p>
+                    ) : (
+                        <ul className="max-h-72 divide-y divide-border/60 overflow-y-auto">
+                            {(groupVisibility.data ?? []).map((entry) => {
+                                const checked =
+                                    entry.channelCount > 0 && entry.visibleCount === entry.channelCount;
+                                const pending =
+                                    setGroupVisibility.isPending &&
+                                    setGroupVisibility.variables?.sourceId === entry.sourceId &&
+                                    setGroupVisibility.variables?.group === entry.group;
+                                return (
+                                    <li
+                                        key={`${entry.sourceId}:${entry.group}`}
+                                        className="flex flex-wrap items-center gap-3 px-5 py-3"
+                                    >
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="truncate text-sm font-medium text-text">
+                                                    {entry.group}
+                                                </p>
+                                                <StatusPill
+                                                    tone={entry.visible === true ? 'live' : 'neutral'}
+                                                    dot={false}
+                                                >
+                                                    {entry.visible === true
+                                                        ? 'Default shown'
+                                                        : entry.visible === false
+                                                          ? 'Default hidden'
+                                                          : 'No default'}
+                                                </StatusPill>
+                                            </div>
+                                            <p className="mt-0.5 truncate text-[11px] text-text-muted">
+                                                {sourceId === 'all' ? `${entry.sourceName} · ` : ''}
+                                                {formatCount(entry.visibleCount)} of{' '}
+                                                {formatCount(entry.channelCount)} visible
+                                            </p>
+                                        </div>
+                                        <Switch
+                                            aria-label={`${
+                                                checked ? 'Hide' : 'Show'
+                                            } all channels in ${entry.group} from ${entry.sourceName}`}
+                                            checked={checked}
+                                            disabled={pending}
+                                            onChange={(event) => {
+                                                const visible = event.target.checked;
+                                                setGroupVisibility.mutate(
+                                                    {
+                                                        sourceId: entry.sourceId,
+                                                        group: entry.group,
+                                                        visible,
+                                                    },
+                                                    {
+                                                        onSuccess: (result) =>
+                                                            toast({
+                                                                title: `${entry.group} ${
+                                                                    visible ? 'shown' : 'hidden'
+                                                                }`,
+                                                                description: `${formatCount(result.updated)} channel${
+                                                                    result.updated === 1 ? '' : 's'
+                                                                } updated`,
+                                                                tone: 'success',
+                                                            }),
+                                                        onError: (error) =>
+                                                            toast({
+                                                                title: 'Group visibility did not change',
+                                                                description: errorMessage(error),
+                                                                tone: 'error',
+                                                            }),
+                                                    }
+                                                );
+                                            }}
+                                        />
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
                 </section>
 
                 <section className="overflow-hidden rounded-[28px] border border-border/60 bg-surface">

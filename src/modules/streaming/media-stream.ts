@@ -1,6 +1,40 @@
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/** Safe bounds for the optional A/V sync pacing offset. */
+export const AV_SYNC_MIN_MS = -5000;
+export const AV_SYNC_MAX_MS = 5000;
+
+/**
+ * Clamps an A/V sync offset to the supported range. Non-finite values become 0.
+ *
+ * @param ms - Requested offset in milliseconds
+ * @returns Offset clamped to -5000..5000
+ */
+export function clampAvSyncMs(ms: number): number {
+    if (!Number.isFinite(ms)) return 0;
+    return Math.min(AV_SYNC_MAX_MS, Math.max(AV_SYNC_MIN_MS, Math.round(ms)));
+}
+
+/**
+ * Reads `ORBISCAST_AV_SYNC_MS`.
+ *
+ * Positive values delay audio relative to video; negative values make audio
+ * lead. The offset is applied as pacing timing in {@link BaseMediaStream}; it
+ * does not add or override any FFmpeg audio filter, so the library's `volume`
+ * and `azmq` filters remain untouched.
+ *
+ * @param env - Environment to read
+ * @returns Clamped offset in milliseconds, or 0 when unset/invalid
+ */
+export function getAvSyncOffsetMs(env: NodeJS.ProcessEnv = process.env): number {
+    const raw = env.ORBISCAST_AV_SYNC_MS;
+    if (raw === undefined || raw.trim() === '') return 0;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return 0;
+    return clampAvSyncMs(parsed);
+}
+
 /**
  * Minimal media packet shape shared by node-av and the Discord packetizer.
  * Adapted from `@dank074/discord-video-stream` (ISC) so the Discord stream can
@@ -30,6 +64,8 @@ export abstract class BaseMediaStream extends Writable {
     private idleWaiters: Array<() => void> = [];
     private pausedWaiters: Array<() => void> = [];
     private paused = false;
+    private syncOffsetMs = 0;
+    private firstFramePending = true;
 
     constructor() {
         super({ objectMode: true, highWaterMark: 0 });
@@ -37,6 +73,19 @@ export abstract class BaseMediaStream extends Writable {
 
     get pts(): number | undefined {
         return this.ptsValue;
+    }
+
+    /**
+     * Sets the A/V pacing offset. Positive values delay this stream's first
+     * frame and shift its pacing PTS so the sync peer stays aligned while this
+     * stream's content runs later in wall-clock time. Negative values are
+     * accepted for compatibility but callers should pass the positive delay to
+     * the stream that should lag. No FFmpeg audio filter is touched.
+     *
+     * @param offsetMs - Offset in milliseconds; clamped to -5000..5000
+     */
+    setSyncOffsetMs(offsetMs: number): void {
+        this.syncOffsetMs = Math.max(0, clampAvSyncMs(offsetMs));
     }
 
     /**
@@ -49,6 +98,7 @@ export abstract class BaseMediaStream extends Writable {
         this.startTime = undefined;
         this.startPts = undefined;
         this.paused = false;
+        this.firstFramePending = true;
         this.wakePaused();
     }
 
@@ -156,14 +206,27 @@ export abstract class BaseMediaStream extends Writable {
             }
 
             const frametime = (Number(duration) / timeBase.den) * timeBase.num * 1000;
+            if (this.firstFramePending && this.syncOffsetMs > 0) {
+                await sleep(this.syncOffsetMs);
+                if (generation !== this.generation) return;
+                if (this.paused) {
+                    await this.waitWhilePaused();
+                    if (generation !== this.generation) return;
+                }
+            }
             const sendStart = performance.now();
             await this.sendFrame(Buffer.from(data), frametime);
             if (generation !== this.generation) return;
             const sendEnd = performance.now();
+            this.firstFramePending = false;
 
-            this.ptsValue = (Number(pts) / timeBase.den) * timeBase.num * 1000;
+            this.ptsValue =
+                (Number(pts) / timeBase.den) * timeBase.num * 1000 + this.syncOffsetMs;
             this.emit('pts', this.ptsValue);
 
+            // The wall-clock delay already happened before the first frame.
+            // PTS stays shifted so the sync peer compares content time offset
+            // by the same amount and does not burst or wait at startup.
             this.startTime ??= sendStart;
             this.startPts ??= this.ptsValue;
             const delay = Math.max(

@@ -70,6 +70,8 @@ const logger = getLogger();
 const execFileAsync = promisify(execFile);
 const PLACEHOLDER_DURATION_SECONDS = 6;
 const HISTORY_SAVE_INTERVAL_MS = 15_000;
+const STALL_TIMEOUT_MS = 30_000;
+const MAX_STALL_RECOVERY_ATTEMPTS = 2;
 
 interface ProviderState {
     provider: MediaProvider;
@@ -95,6 +97,8 @@ interface CurrentPlayback {
     stopSession: () => Promise<void>;
     /** True once an intro marker was skipped or passed for this item. */
     introSkipped: boolean;
+    /** Number of stall recovery attempts made for this item. */
+    stallRecoveryAttempts: number;
 }
 
 interface PlaceholderState {
@@ -125,9 +129,9 @@ export type MediaSourceUpdateInput = Partial<Omit<MediaSourceInput, 'kind'>> & {
 /**
  * Multi-source media browsing, queue, and playback.
  *
- * One instance owns every configured Plex and Jellyfin source. It implements
- * the PlaybackEngine's media provider contract so the WebUI, Discord commands,
- * and the shared queue all see one playback state.
+ * One instance owns every configured Plex, Jellyfin, and Emby source. It
+ * implements the PlaybackEngine's media provider contract so the WebUI,
+ * Discord commands, and the shared queue all see one playback state.
  */
 export class MediaService implements MediaPlaybackProvider {
     private readonly providers = new Map<number, ProviderState>();
@@ -141,6 +145,20 @@ export class MediaService implements MediaPlaybackProvider {
     private introSkipInFlight = false;
     private restartInFlight = false;
     private startingQueueItemId: number | null = null;
+    private subtitlePlaybackEnabled: boolean;
+    private subtitleSyncPending = false;
+    private readonly onSettingsChanged = (): void => {
+        const enabled = this.settings.getPlayback().subtitlePlaybackEnabled;
+        if (enabled === this.subtitlePlaybackEnabled) {
+            return;
+        }
+        this.subtitlePlaybackEnabled = enabled;
+        if (!this.current) {
+            this.subtitleSyncPending = false;
+            return;
+        }
+        void this.reconcileSubtitlePlayback();
+    };
 
     constructor(
         private readonly db: Db,
@@ -149,6 +167,8 @@ export class MediaService implements MediaPlaybackProvider {
         private readonly events: EventEmitter,
         private readonly dataDir: string
     ) {
+        this.subtitlePlaybackEnabled = this.settings.getPlayback().subtitlePlaybackEnabled;
+        this.events.on('settings', this.onSettingsChanged);
         this.introTimer = setInterval(() => {
             void this.checkIntroMarker();
         }, 2_000);
@@ -170,6 +190,8 @@ export class MediaService implements MediaPlaybackProvider {
      * Stops the placeholder and every provider proxy on shutdown.
      */
     async shutdown(): Promise<void> {
+        this.events.off('settings', this.onSettingsChanged);
+        this.subtitleSyncPending = false;
         this.stopHistoryTimer();
         if (this.introTimer) {
             clearInterval(this.introTimer);
@@ -243,12 +265,12 @@ export class MediaService implements MediaPlaybackProvider {
         const secret = this.settings.encodeSecret(token);
         const row = createMediaSource(this.db, {
             kind: input.kind,
-            name: input.name.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            name: input.name.trim() || labelFor(input.kind),
             baseUrl: input.serverUrl.trim(),
             tokenEncrypted: secret.encrypted,
             tokenLast4: secret.last4,
             clientIdentifier: randomUUID(),
-            channelName: input.channelName.trim() || (input.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'),
+            channelName: input.channelName.trim() || labelFor(input.kind),
             idleMinutes: input.idleMinutes,
             emptyGraceSeconds: input.emptyGraceSeconds,
             defaultQuality: input.defaultQuality,
@@ -279,7 +301,10 @@ export class MediaService implements MediaPlaybackProvider {
             defaultQuality: input.defaultQuality,
             enabled: input.enabled,
         };
-        if (input.kind === 'plex') {
+        if (
+            input.kind === 'plex' ||
+            (input.kind !== undefined && input.kind !== existing.kind)
+        ) {
             patch.userId = null;
             patch.userName = null;
         }
@@ -356,7 +381,7 @@ export class MediaService implements MediaPlaybackProvider {
                     type: library.type,
                 }))
             );
-            if (source.kind === 'jellyfin') {
+            if (source.kind === 'jellyfin' || source.kind === 'emby') {
                 updateMediaSource(this.db, id, {
                     userId: info.userId,
                     userName: info.userName,
@@ -732,64 +757,22 @@ export class MediaService implements MediaPlaybackProvider {
             return { ok: false, message: 'A seek is already in progress.' };
         }
 
+        if (!this.settings.getPlayback().subtitlePlaybackEnabled && String(mode) !== 'off') {
+            return {
+                ok: false,
+                message: 'Subtitles are disabled in playback settings. Turn them on before changing tracks.',
+            };
+        }
+
         const subtitleStreamIndex = resolveSubtitleStreamIndex(current.detail.streams, mode);
-        const position = this.currentPosition(current);
-        const wasPaused = this.paused;
-
-        const previousStop = current.stopSession;
-        const sessionId = randomUUID();
         if (subtitleStreamIndex !== current.subtitleStreamIndex) {
-            this.restartInFlight = true;
-            let prepared: PreparedPlayback | null = null;
-            try {
-                prepared = await this.preparePlayback(
-                    current,
-                    position,
-                    sessionId,
-                    subtitleStreamIndex
-                );
-                if (this.current !== current) {
-                    await prepared.stop();
-                    return { ok: false, message: 'Playback changed before the subtitle switch.' };
-                }
-                const replaced = await replaceMediaStreamingSource(prepared.url);
-                if (!replaced) {
-                    await prepared.stop();
-                    return { ok: false, message: 'The media stream is not active.' };
-                }
-                if (wasPaused) {
-                    pauseStreaming();
-                    this.playback.setMediaPaused(true);
-                }
-                await previousStop();
-                if (this.current !== current) {
-                    await prepared.stop();
-                    return { ok: false, message: 'Playback changed before the subtitle switch.' };
-                }
-
-                current.sessionId = sessionId;
-                current.url = prepared.url;
-                current.stopSession = prepared.stop;
-                current.subtitleStreamIndex = subtitleStreamIndex;
-                current.positionSeconds = position;
-                current.startedAt = Date.now();
-                this.paused = wasPaused;
-                this.playback.setMediaPaused(wasPaused);
-                this.playback.setMediaProgress(
-                    Math.round(position * 1000),
-                    this.currentDuration(current)
-                );
-                this.startHistoryTimer();
-            } catch (error) {
-                await prepared?.stop();
-                const message = redactSecrets(error instanceof Error ? error.message : String(error));
-                logger.error(`Media subtitle switch failed: ${message}`);
-                return { ok: false, message: 'The media source could not change subtitles.' };
-            } finally {
-                this.restartInFlight = false;
+            const switched = await this.swapSubtitleStream(current, subtitleStreamIndex);
+            if (!switched.ok) {
+                return switched;
             }
         }
 
+        current.stallRecoveryAttempts = 0;
         const storedMode = String(mode);
         current.queueItem.subtitleMode =
             storedMode === 'auto' || storedMode === 'off'
@@ -807,6 +790,120 @@ export class MediaService implements MediaPlaybackProvider {
         this.emitQueue();
         this.emitHistory();
         return { ok: true, message: 'Subtitles changed.' };
+    }
+
+    /**
+     * Switches the running provider source to a new subtitle stream index
+     * without recreating the Discord stream. Paused playback stays paused.
+     *
+     * @param current - Active playback
+     * @param subtitleStreamIndex - Resolved subtitle stream index or null for off
+     */
+    private async swapSubtitleStream(
+        current: CurrentPlayback,
+        subtitleStreamIndex: number | null
+    ): Promise<PlaybackResult> {
+        if (this.restartInFlight) {
+            return { ok: false, message: 'A seek is already in progress.' };
+        }
+        if (this.current !== current) {
+            return { ok: false, message: 'Playback changed before the subtitle switch.' };
+        }
+
+        const position = this.currentPosition(current);
+        const wasPaused = this.paused;
+        const previousStop = current.stopSession;
+        const sessionId = randomUUID();
+        this.restartInFlight = true;
+        let prepared: PreparedPlayback | null = null;
+        try {
+            prepared = await this.preparePlayback(
+                current,
+                position,
+                sessionId,
+                subtitleStreamIndex
+            );
+            if (this.current !== current) {
+                await prepared.stop();
+                return { ok: false, message: 'Playback changed before the subtitle switch.' };
+            }
+            const replaced = await replaceMediaStreamingSource(prepared.url);
+            if (!replaced) {
+                await prepared.stop();
+                return { ok: false, message: 'The media stream is not active.' };
+            }
+            if (wasPaused) {
+                pauseStreaming();
+                this.playback.setMediaPaused(true);
+            }
+            await previousStop();
+            if (this.current !== current) {
+                await prepared.stop();
+                return { ok: false, message: 'Playback changed before the subtitle switch.' };
+            }
+
+            current.sessionId = sessionId;
+            current.url = prepared.url;
+            current.stopSession = prepared.stop;
+            current.subtitleStreamIndex = subtitleStreamIndex;
+            current.positionSeconds = position;
+            current.startedAt = Date.now();
+            current.stallRecoveryAttempts = 0;
+            this.paused = wasPaused;
+            this.playback.setMediaPaused(wasPaused);
+            this.playback.setMediaProgress(
+                Math.round(position * 1000),
+                this.currentDuration(current)
+            );
+            this.startHistoryTimer();
+            return { ok: true, message: 'Subtitles changed.' };
+        } catch (error) {
+            await prepared?.stop();
+            const message = redactSecrets(error instanceof Error ? error.message : String(error));
+            logger.error(`Media subtitle switch failed: ${message}`);
+            return { ok: false, message: 'The media source could not change subtitles.' };
+        } finally {
+            this.restartInFlight = false;
+            this.schedulePendingSubtitleSync();
+        }
+    }
+
+    private desiredSubtitleStreamIndex(current: CurrentPlayback): number | null {
+        if (!this.subtitlePlaybackEnabled) {
+            return null;
+        }
+        return resolveSubtitleStreamIndex(current.detail.streams, current.queueItem.subtitleMode);
+    }
+
+    private async reconcileSubtitlePlayback(): Promise<void> {
+        const current = this.current;
+        if (!current) {
+            this.subtitleSyncPending = false;
+            return;
+        }
+        if (this.restartInFlight) {
+            this.subtitleSyncPending = true;
+            return;
+        }
+        const desired = this.desiredSubtitleStreamIndex(current);
+        if (desired === current.subtitleStreamIndex) {
+            this.subtitleSyncPending = false;
+            return;
+        }
+        const result = await this.swapSubtitleStream(current, desired);
+        if (!result.ok) {
+            logger.debug(`Subtitle playback setting sync skipped: ${result.message}`);
+        }
+    }
+
+    private schedulePendingSubtitleSync(): void {
+        if (!this.subtitleSyncPending) {
+            return;
+        }
+        this.subtitleSyncPending = false;
+        setImmediate(() => {
+            void this.reconcileSubtitlePlayback();
+        });
     }
 
     /**
@@ -832,7 +929,7 @@ export class MediaService implements MediaPlaybackProvider {
 
         current.introSkipped = true;
         this.introSkipInFlight = true;
-        logger.info('Skipping the Plex intro marker');
+        logger.info('Skipping the intro marker');
         try {
             const result = await this.seek(intro.endMs / 1000);
             if (!result.ok) {
@@ -1293,6 +1390,7 @@ export class MediaService implements MediaPlaybackProvider {
             current.stopSession = prepared.stop;
             current.positionSeconds = target;
             current.startedAt = Date.now();
+            current.stallRecoveryAttempts = 0;
             this.paused = false;
             this.playback.setMediaPaused(false);
             this.playback.setMediaProgress(
@@ -1318,6 +1416,7 @@ export class MediaService implements MediaPlaybackProvider {
             return { ok: false, message: 'The media source could not seek to that position.' };
         } finally {
             this.restartInFlight = false;
+            this.schedulePendingSubtitleSync();
         }
     }
 
@@ -1331,6 +1430,7 @@ export class MediaService implements MediaPlaybackProvider {
         }
         this.runToken++;
         this.stopHistoryTimer();
+        this.subtitleSyncPending = false;
         this.current = null;
         const positionMs = this.currentPosition(current) * 1000;
         this.recordHistory(
@@ -1352,6 +1452,7 @@ export class MediaService implements MediaPlaybackProvider {
     async stop(): Promise<void> {
         this.runToken++;
         this.stopHistoryTimer();
+        this.subtitleSyncPending = false;
         if (this.placeholder) {
             await this.stopPlaceholder(false);
         }
@@ -1376,19 +1477,116 @@ export class MediaService implements MediaPlaybackProvider {
         this.emitHistory();
     }
 
+    /**
+     * Rebuilds a stalled media source at the current position and swaps it into
+     * the live Discord stream. Guarded so paused, replaced, or inactive streams
+     * are left alone and each item has a bounded number of attempts.
+     *
+     * @param current - Playback that reported the stall
+     * @param stalledMs - How long video has been stalled, used to freeze the
+     *   resume position at the last delivered frame instead of skipping ahead
+     * @returns True when handled or given up, false when the watchdog should retry
+     */
+    private async recoverStalledPlayback(
+        current: CurrentPlayback,
+        stalledMs = 0
+    ): Promise<boolean> {
+        if (this.current !== current || this.paused || this.restartInFlight) {
+            return true;
+        }
+        if (current.stallRecoveryAttempts >= MAX_STALL_RECOVERY_ATTEMPTS) {
+            logger.warn(
+                `Media stall recovery skipped after ${MAX_STALL_RECOVERY_ATTEMPTS} attempts for the current item`
+            );
+            return true;
+        }
+
+        current.stallRecoveryAttempts += 1;
+        const attempt = current.stallRecoveryAttempts;
+        const wallPosition = this.currentPosition(current);
+        const frozenPosition = Math.max(
+            current.positionSeconds,
+            wallPosition - Math.max(0, stalledMs) / 1000
+        );
+        const duration = this.currentDuration(current);
+        const position =
+            duration && duration > 0
+                ? Math.min(frozenPosition, Math.max(0, duration / 1000 - 1))
+                : frozenPosition;
+        const sessionId = randomUUID();
+        const previousStop = current.stopSession;
+        this.restartInFlight = true;
+        let prepared: PreparedPlayback | null = null;
+        try {
+            prepared = await this.preparePlayback(current, position, sessionId);
+            if (this.current !== current) {
+                await prepared.stop();
+                return true;
+            }
+            const replaced = await replaceMediaStreamingSource(prepared.url);
+            if (!replaced) {
+                await prepared.stop();
+                logger.debug('Media stream is not active; skipping stall recovery');
+                return false;
+            }
+            await previousStop();
+            if (this.current !== current) {
+                await prepared.stop();
+                return true;
+            }
+
+            current.sessionId = sessionId;
+            current.url = prepared.url;
+            current.stopSession = prepared.stop;
+            current.positionSeconds = position;
+            current.startedAt = Date.now();
+            this.paused = false;
+            this.playback.setMediaPaused(false);
+            this.playback.setMediaProgress(
+                Math.round(position * 1000),
+                this.currentDuration(current)
+            );
+            setMediaHistoryProgress(
+                this.db,
+                current.sourceId,
+                current.detail.itemId,
+                position * 1000,
+                false
+            );
+            this.startHistoryTimer();
+            this.emitHistory();
+            logger.warn(
+                `Recovered stalled media playback at ${Math.round(position)}s (attempt ${attempt}/${MAX_STALL_RECOVERY_ATTEMPTS})`
+            );
+            return true;
+        } catch (error) {
+            await prepared?.stop();
+            const message = redactSecrets(error instanceof Error ? error.message : String(error));
+            logger.warn(`Media stall recovery failed: ${message}`);
+            return false;
+        } finally {
+            this.restartInFlight = false;
+            this.schedulePendingSubtitleSync();
+        }
+    }
+
     private async runCurrent(token: number): Promise<void> {
         const current = this.current;
         if (!current) return;
 
+        const options = {
+            maxHeight: discordHeightForQuality(current.quality),
+            onStall: (info?: { stalledMs?: number }) =>
+                this.recoverStalledPlayback(current, info?.stalledMs ?? 0),
+            stallTimeoutMs: STALL_TIMEOUT_MS,
+        } as Parameters<typeof startMediaStreaming>[1];
         const result = await startMediaStreaming(
             {
                 xui_id: 0,
                 tvg_name: current.detail.title,
                 url: current.url,
             },
-            {
-                maxHeight: discordHeightForQuality(current.quality),
-            }
+            options
         );
         if (token !== this.runToken) {
             return;
@@ -1526,7 +1724,9 @@ export class MediaService implements MediaPlaybackProvider {
             return;
         }
         const quality = queueItem.quality;
-        const subtitleStreamIndex = resolveSubtitleStreamIndex(detail.streams, queueItem.subtitleMode);
+        const subtitleStreamIndex = this.settings.getPlayback().subtitlePlaybackEnabled
+            ? resolveSubtitleStreamIndex(detail.streams, queueItem.subtitleMode)
+            : null;
         const sessionId = randomUUID();
         let resumeMs = startOver
             ? 0
@@ -1581,6 +1781,7 @@ export class MediaService implements MediaPlaybackProvider {
             target,
             stopSession: prepared.stop,
             introSkipped,
+            stallRecoveryAttempts: 0,
         };
         this.paused = false;
 
@@ -1591,9 +1792,11 @@ export class MediaService implements MediaPlaybackProvider {
             sourceKind: queueItem.sourceKind,
             title: detail.title,
             subtitle: detail.showTitle,
+            description: detail.summary,
             posterUrl: this.proxyThumb(queueItem.sourceId, detail.itemId),
             queueItemId: queueItem.id,
             durationMs: detail.durationMs,
+            itemId: detail.itemId,
         });
         this.playback.setMediaProgress(resumeMs, detail.durationMs);
 
@@ -1627,10 +1830,13 @@ export class MediaService implements MediaPlaybackProvider {
         subtitleStreamIndex: number | null = current.subtitleStreamIndex
     ): Promise<PreparedPlayback> {
         const provider = this.requireProvider(current.sourceId);
+        const effectiveSubtitleStreamIndex = this.settings.getPlayback().subtitlePlaybackEnabled
+            ? subtitleStreamIndex
+            : null;
         return provider.preparePlayback({
             item: current.detail,
             quality: current.quality,
-            subtitleStreamIndex,
+            subtitleStreamIndex: effectiveSubtitleStreamIndex,
             offsetSeconds,
             sessionId,
         });
@@ -1822,6 +2028,7 @@ export class MediaService implements MediaPlaybackProvider {
             durationMs: item.durationMs,
             thumbUrl: this.proxyThumb(sourceId, item.itemId),
             summary: item.summary,
+            genres: Array.isArray(item.genres) ? item.genres : [],
         };
     }
 
@@ -1955,7 +2162,9 @@ export class MediaService implements MediaPlaybackProvider {
 }
 
 function labelFor(kind: MediaSourceKind): string {
-    return kind === 'jellyfin' ? 'Jellyfin' : 'Plex';
+    if (kind === 'jellyfin') return 'Jellyfin';
+    if (kind === 'emby') return 'Emby';
+    return 'Plex';
 }
 
 function resolveSubtitleStreamIndex(streams: MediaStream[], mode: string | number): number | null {

@@ -306,13 +306,15 @@ function toChannelInput(input: ChannelEntry[], meta: Map<string, ChannelEntry> |
         const metaChannel =
             (channel.tvg_id ? meta?.get(`id:${channel.tvg_id}`) : undefined) ??
             meta?.get(`name:${name.toLowerCase()}`);
+        const groupTitle =
+            channel.group_title?.trim() || metaChannel?.group_title?.trim() || null;
 
         result.push({
             stableKey,
             tvgId: channel.tvg_id || null,
             name,
             logo: channel.tvg_logo || metaChannel?.tvg_logo || null,
-            groupTitle: channel.group_title || metaChannel?.group_title || null,
+            groupTitle,
             streamUrl: channel.url,
             country: channel.country || null,
         });

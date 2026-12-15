@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../database/client';
 import { settings as settingsTable } from '../database/schema';
 import { getLogger } from '../../utils/logger';
 import { decryptSecret, encryptSecret, type KeyMaterial, maskSecret, encryptionKey } from '../../utils/crypto';
-import type { MediaQuality, SettingsDto } from '../../shared/types';
+import { FFMPEG_PROFILES, type FfmpegProfile, type MediaQuality, type SettingsDto } from '../../shared/types';
 
 const logger = getLogger();
 
@@ -17,12 +17,26 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const systemTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
+const ffmpegProfileSchema = z.preprocess(
+    value => (value === 'segmentarr' || value === 'custom' ? 'default' : value),
+    z.enum(FFMPEG_PROFILES)
+);
+
 const streamSchema = z.object({
     bitrateVideo: z.number().int().min(500).max(50_000).default(5000),
     bitrateVideoMax: z.number().int().min(500).max(50_000).default(7500),
+    /**
+     * Legacy switch kept for backward compatibility. The streaming pipeline
+     * applies low-latency input options for it only when ffmpegProfile is
+     * `default`; an explicit IPTV profile takes precedence.
+     */
     minimizeLatency: z.boolean().default(true),
     disableTranscode: z.boolean().default(false),
     defaultStreamTimeout: z.number().int().min(1).max(720).default(10),
+    /** IPTV/live FFmpeg profile. Legacy names map to default. */
+    ffmpegProfile: ffmpegProfileSchema.default('default'),
+    /** On-demand media FFmpeg profile. Legacy names map to default. */
+    ffmpegMediaProfile: ffmpegProfileSchema.default('default'),
 });
 
 const plexSchema = z.object({
@@ -45,16 +59,54 @@ const discordSchema = z.object({
     trustedOrigins: z.array(z.string()).default([]),
 });
 
+const streamUpdateSchema = z
+    .object({
+        bitrateVideo: z.number().int().min(500).max(50_000).optional(),
+        bitrateVideoMax: z.number().int().min(500).max(50_000).optional(),
+        minimizeLatency: z.boolean().optional(),
+        disableTranscode: z.boolean().optional(),
+        defaultStreamTimeout: z.number().int().min(1).max(720).optional(),
+        ffmpegProfile: ffmpegProfileSchema.optional(),
+        ffmpegMediaProfile: ffmpegProfileSchema.optional(),
+    })
+    .strict();
+
 const authSchema = z.object({
     enabled: z.boolean().default(false),
 });
+
+const authUpdateSchema = z
+    .object({
+        enabled: z.boolean().optional(),
+    })
+    .strict();
 
 const playbackSchema = z.object({
     /** Queue the next episode when the current one ends. */
     autoplayNextEpisode: z.boolean().default(false),
     /** Skip a Plex intro marker when playback reaches it. */
     autoSkipIntro: z.boolean().default(false),
+    /** Master switch for subtitle selection and burn-in. */
+    subtitlePlaybackEnabled: z.boolean().default(true),
 });
+
+const announcementsSchema = z.object({
+    enabled: z.boolean().default(false),
+    channelId: z
+        .string()
+        .default('')
+        .refine(value => value === '' || /^\d{5,32}$/.test(value), 'Channel id must be numeric'),
+});
+
+const announcementsUpdateSchema = z
+    .object({
+        enabled: z.boolean().optional(),
+        channelId: z
+            .string()
+            .refine(value => value === '' || /^\d{5,32}$/.test(value), 'Channel id must be numeric')
+            .optional(),
+    })
+    .strict();
 
 const uiSchema = z.object({
     timezone: z.string().default(systemTimezone),
@@ -86,6 +138,7 @@ export type StoredPlexSettings = z.infer<typeof plexSchema>;
 export type StoredDiscordSettings = z.infer<typeof discordSchema>;
 export type AuthSettings = z.infer<typeof authSchema>;
 export type PlaybackSettings = z.infer<typeof playbackSchema>;
+export type AnnouncementsSettings = z.infer<typeof announcementsSchema>;
 export type UiSettings = z.infer<typeof uiSchema>;
 export type MetaSettings = z.infer<typeof metaSchema>;
 
@@ -95,6 +148,7 @@ export interface StoredSettings {
     plex: StoredPlexSettings;
     discord: StoredDiscordSettings;
     auth: AuthSettings;
+    announcements: AnnouncementsSettings;
     ui: UiSettings;
     meta: MetaSettings;
 }
@@ -128,6 +182,7 @@ export interface SettingsUpdateInput {
         trustedOrigins: string[];
     }>;
     auth?: Partial<AuthSettings>;
+    announcements?: Partial<AnnouncementsSettings>;
     ui?: Partial<UiSettings>;
 }
 
@@ -135,6 +190,7 @@ const playbackUpdateSchema = z
     .object({
         autoplayNextEpisode: z.boolean().optional(),
         autoSkipIntro: z.boolean().optional(),
+        subtitlePlaybackEnabled: z.boolean().optional(),
     })
     .strict();
 
@@ -150,7 +206,7 @@ const uiUpdateSchema = z
 
 const updateSchema = z
     .object({
-        stream: streamSchema.partial().optional(),
+        stream: streamUpdateSchema.optional(),
         playback: playbackUpdateSchema.optional(),
         plex: z
             .object({
@@ -172,7 +228,8 @@ const updateSchema = z
             })
             .strict()
             .optional(),
-        auth: authSchema.partial().optional(),
+        auth: authUpdateSchema.optional(),
+        announcements: announcementsUpdateSchema.optional(),
         ui: uiUpdateSchema.optional(),
     })
     .strict();
@@ -206,6 +263,7 @@ export class SettingsService {
             plex: { ...plexSchema.parse({}), clientIdentifier: randomUUID() },
             discord: discordSchema.parse({}),
             auth: authSchema.parse({}),
+            announcements: announcementsSchema.parse({}),
             ui: uiSchema.parse({}),
             meta: metaSchema.parse({}),
         };
@@ -239,6 +297,7 @@ export class SettingsService {
             recentVoiceChannels: this.cache.ui.recentVoiceChannels,
             stream: { ...this.cache.stream },
             playback: { ...this.cache.playback },
+            announcements: { ...this.cache.announcements },
             auth: { enabled: this.cache.auth.enabled },
         };
     }
@@ -270,6 +329,23 @@ export class SettingsService {
      */
     getPlayback(): PlaybackSettings {
         return { ...this.cache.playback };
+    }
+
+    /**
+     * Returns the stream-start announcement settings.
+     */
+    getAnnouncements(): AnnouncementsSettings {
+        return { ...this.cache.announcements };
+    }
+
+    /**
+     * Returns the derived key used to encrypt and authenticate public asset
+     * capability URLs. Changing keys.json invalidates existing asset links.
+     */
+    getAssetSigningKey(): Buffer {
+        return createHmac('sha256', encryptionKey(this.keys))
+            .update('orbiscast:public-assets:v1')
+            .digest();
     }
 
     /**
@@ -472,6 +548,14 @@ export class SettingsService {
             this.writeSection('auth', { ...this.cache.auth, ...parsed.auth }, now);
         }
 
+        if (parsed.announcements) {
+            this.writeSection(
+                'announcements',
+                { ...this.cache.announcements, ...parsed.announcements },
+                now
+            );
+        }
+
         if (parsed.ui) {
             this.writeSection('ui', { ...this.cache.ui, ...parsed.ui }, now);
         }
@@ -498,6 +582,7 @@ export class SettingsService {
             plex: this.parseSection(rows, 'plex', plexSchema),
             discord: this.parseSection(rows, 'discord', discordSchema),
             auth: this.parseSection(rows, 'auth', authSchema),
+            announcements: this.parseSection(rows, 'announcements', announcementsSchema),
             ui: this.parseSection(rows, 'ui', uiSchema),
             meta: this.parseSection(rows, 'meta', metaSchema),
         };

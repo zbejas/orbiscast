@@ -6,6 +6,7 @@ import type { Db } from '../database/client';
 import { isDatabasePristine } from '../database/client';
 import { createSource } from '../database/repo';
 import type { SettingsService, SettingsUpdateInput } from '../settings';
+import { FFMPEG_PROFILES, type FfmpegProfile } from '../../shared/types';
 import { getLogger } from '../../utils/logger';
 
 const logger = getLogger();
@@ -64,6 +65,10 @@ export function importLegacyEnv(options: {
     if (bitrateMax !== undefined) stream.bitrateVideoMax = bitrateMax;
     if (env.MINIMIZE_LATENCY !== undefined) stream.minimizeLatency = env.MINIMIZE_LATENCY.toLowerCase() !== 'false';
     if (env.DISABLE_TRANSCODE !== undefined) stream.disableTranscode = env.DISABLE_TRANSCODE.toLowerCase() === 'true';
+    const ffmpegProfile = parseFfmpegProfile(env.FFMPEG_PROFILE);
+    if (ffmpegProfile) stream.ffmpegProfile = ffmpegProfile;
+    const ffmpegMediaProfile = parseFfmpegProfile(env.FFMPEG_MEDIA_PROFILE);
+    if (ffmpegMediaProfile) stream.ffmpegMediaProfile = ffmpegMediaProfile;
     if (Object.keys(stream).length > 0) update.stream = stream;
 
     const ui: NonNullable<SettingsUpdateInput['ui']> = {};
@@ -111,6 +116,17 @@ function parseInteger(value: string | undefined): number | undefined {
     if (!value) return undefined;
     const parsed = Number.parseInt(value, 10);
     return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseFfmpegProfile(value: string | undefined): FfmpegProfile | undefined {
+    if (!value) return undefined;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'segmentarr' || normalized === 'custom') return 'default';
+    if ((FFMPEG_PROFILES as readonly string[]).includes(normalized)) {
+        return normalized as FfmpegProfile;
+    }
+    logger.warn(`Ignoring invalid legacy FFmpeg profile value: ${value}`);
+    return undefined;
 }
 
 function isValidTimezone(value: string): boolean {

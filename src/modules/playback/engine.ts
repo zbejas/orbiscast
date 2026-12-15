@@ -39,7 +39,7 @@ export interface PlaybackTarget {
 
 /**
  * On-demand provider contract. The media service implements this once at least
- * one Plex or Jellyfin source is configured.
+ * one Plex, Jellyfin, or Emby source is configured.
  */
 export interface MediaPlaybackProvider {
     playQueue(target: PlaybackTarget): Promise<PlaybackResult>;
@@ -62,6 +62,7 @@ export class PlaybackEngine {
     private mode: PlaybackMode = 'idle';
     private title: string | null = null;
     private subtitle: string | null = null;
+    private description: string | null = null;
     private posterUrl: string | null = null;
     private startedAt: number | null = null;
     private positionMs: number | null = null;
@@ -72,6 +73,8 @@ export class PlaybackEngine {
     private sourceId: number | null = null;
     private sourceName: string | null = null;
     private sourceKind: MediaSourceKind | null = null;
+    private itemId: string | null = null;
+    private iptvChannelId: number | null = null;
     private runId = 0;
     private media: MediaPlaybackProvider | null = null;
 
@@ -98,7 +101,7 @@ export class PlaybackEngine {
     /**
      * Registers the on-demand media provider.
      *
-     * @param provider - Plex and Jellyfin playback implementation
+     * @param provider - Plex, Jellyfin, and Emby playback implementation
      */
     setMediaProvider(provider: MediaPlaybackProvider): void {
         this.media = provider;
@@ -123,13 +126,16 @@ export class PlaybackEngine {
         sourceKind: MediaSourceKind;
         title: string;
         subtitle: string | null;
+        description?: string | null;
         posterUrl: string | null;
         queueItemId: number;
         durationMs: number | null;
+        itemId?: string | null;
     }): void {
         this.mode = 'media';
         this.title = input.title;
         this.subtitle = input.subtitle;
+        this.description = input.description ?? null;
         this.posterUrl = input.posterUrl;
         this.startedAt = Date.now();
         this.positionMs = 0;
@@ -140,6 +146,8 @@ export class PlaybackEngine {
         this.sourceId = input.sourceId;
         this.sourceName = input.sourceName;
         this.sourceKind = input.sourceKind;
+        this.itemId = input.itemId ?? null;
+        this.iptvChannelId = null;
         this.emit();
     }
 
@@ -190,6 +198,7 @@ export class PlaybackEngine {
         this.mode = 'placeholder';
         this.title = input.title;
         this.subtitle = 'On demand';
+        this.description = null;
         this.posterUrl = null;
         this.startedAt = Date.now();
         this.positionMs = null;
@@ -200,6 +209,8 @@ export class PlaybackEngine {
         this.sourceId = input.sourceId;
         this.sourceName = input.sourceName;
         this.sourceKind = input.sourceKind;
+        this.itemId = null;
+        this.iptvChannelId = null;
         this.emit();
     }
 
@@ -230,6 +241,7 @@ export class PlaybackEngine {
             mode: this.mode,
             title: this.title,
             subtitle: this.subtitle,
+            description: this.description,
             posterUrl: this.posterUrl,
             guildId: voice?.guildId ?? null,
             guildName: voice?.guildName ?? null,
@@ -246,6 +258,8 @@ export class PlaybackEngine {
             sourceId: this.sourceId,
             sourceName: this.sourceName,
             sourceKind: this.sourceKind,
+            itemId: this.itemId,
+            iptvChannelId: this.iptvChannelId,
         };
     }
 
@@ -277,6 +291,7 @@ export class PlaybackEngine {
         this.mode = 'iptv';
         this.title = input.name;
         this.subtitle = input.group;
+        this.description = null;
         this.posterUrl = input.logo;
         this.startedAt = Date.now();
         this.paused = false;
@@ -284,6 +299,8 @@ export class PlaybackEngine {
         this.sourceId = null;
         this.sourceName = null;
         this.sourceKind = null;
+        this.itemId = null;
+        this.iptvChannelId = input.id;
         this.emit();
 
         const entry: ChannelEntry = {
@@ -418,6 +435,7 @@ export class PlaybackEngine {
         this.mode = 'idle';
         this.title = null;
         this.subtitle = null;
+        this.description = null;
         this.posterUrl = null;
         this.startedAt = null;
         this.positionMs = null;
@@ -428,6 +446,8 @@ export class PlaybackEngine {
         this.sourceId = null;
         this.sourceName = null;
         this.sourceKind = null;
+        this.itemId = null;
+        this.iptvChannelId = null;
     }
 
     private emit(): void {

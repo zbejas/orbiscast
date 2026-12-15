@@ -153,6 +153,8 @@ export interface BuildTranscodeUrlOptions {
     partIndex: number;
     quality: PlexQuality;
     subtitleStreamId: number | null;
+    /** Optional selected audio stream id. Not persisted on the library part. */
+    audioStreamId?: number | null;
     offsetSeconds: number;
     sessionId: string;
 }
@@ -190,6 +192,10 @@ export function buildTranscodeUrl(options: BuildTranscodeUrlOptions): string {
     if (subtitleStreamId !== null && subtitleStreamId !== undefined) {
         requireIndex(subtitleStreamId, 'subtitleStreamId');
     }
+    const audioStreamId = options.audioStreamId;
+    if (audioStreamId !== null && audioStreamId !== undefined) {
+        requireIndex(audioStreamId, 'audioStreamId');
+    }
 
     const url = new URL(`${baseUrl}/video/:/transcode/universal/start.mkv`);
     const params = url.searchParams;
@@ -213,6 +219,10 @@ export function buildTranscodeUrl(options: BuildTranscodeUrlOptions): string {
     } else {
         params.set('subtitles', 'none');
         params.set('subtitleStreamID', '0');
+    }
+
+    if (audioStreamId !== null && audioStreamId !== undefined) {
+        params.set('audioStreamID', String(audioStreamId));
     }
 
     params.set('videoResolution', quality.videoResolution);

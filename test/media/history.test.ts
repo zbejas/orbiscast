@@ -55,6 +55,7 @@ const detail: MediaItemDetail = {
     year: 2024,
     durationMs: 600_000,
     summary: null,
+    genres: [],
     mediaSourceId: 'media-1',
     partId: 'part-1',
     showItemId: 'show-1',
@@ -251,6 +252,35 @@ describe('media playback history', () => {
 
         expect(media.getQueue()).toHaveLength(0);
         expect(getMediaHistoryItem(connection.db, sourceId, detail.itemId)?.completed).toBe(false);
+    });
+
+    it('forces subtitles off while subtitle playback is disabled', async () => {
+        settings.update({ playback: { subtitlePlaybackEnabled: false } });
+        const target = { guildId: 'guild', voiceChannelId: 'voice' };
+        const result = await media.playNow(sourceId, detail.itemId, '1080p-8', 'auto', target);
+        expect(result.ok).toBe(true);
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
+
+        const rejected = await media.setSubtitleMode('43');
+        expect(rejected.ok).toBe(false);
+        expect(rejected.message).toMatch(/disabled/i);
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
+
+        const off = await media.setSubtitleMode('off');
+        expect(off.ok).toBe(true);
+        expect(media.getQueue()[0]?.subtitleMode).toBe('off');
+    });
+
+    it('drops subtitles on seek when subtitle playback is turned off', async () => {
+        const target = { guildId: 'guild', voiceChannelId: 'voice' };
+        const result = await media.playNow(sourceId, detail.itemId, '1080p-8', 'auto', target);
+        expect(result.ok).toBe(true);
+        expect(streaming.subtitleIndexes.at(-1)).toBe(2);
+
+        settings.update({ playback: { subtitlePlaybackEnabled: false } });
+        const seeked = await media.seek(30);
+        expect(seeked.ok).toBe(true);
+        expect(streaming.subtitleIndexes.at(-1)).toBeNull();
     });
 
     it('switches subtitles without recreating the queue item', async () => {

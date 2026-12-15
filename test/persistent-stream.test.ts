@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ vi.mock('@dank074/discord-video-stream', async importOriginal => {
 });
 
 const fixture = join(process.cwd(), 'test', 'fixtures', 'tiny.nut');
+const shortFixture = join(process.cwd(), 'test', 'fixtures', 'short.nut');
 const prepareStreamMock = vi.mocked(prepareStream);
 
 function wait(ms: number): Promise<void> {
@@ -133,6 +134,83 @@ describe('PersistentStream lifecycle', () => {
         expect(output.destroyed).toBe(true);
         const result = await withTimeout(start, 1000);
         expect(result.error || result.aborted).toBeTruthy();
+    });
+
+    it('calls onStall once per stall episode when video makes no progress', async () => {
+        const output = new PassThrough();
+        // Feed one valid NUT header so the source is established, then leave
+        // the pipe open with no further packets to simulate a freeze.
+        output.write(readFileSync(shortFixture));
+        mockPrepared(output);
+        const { streamer } = fakeStreamer();
+        const session = new PersistentStream(streamer);
+        const onStall = vi.fn();
+
+        const started = session.start(
+            'http://example.test/stalled',
+            { ...options(), onStall, stallTimeoutMs: 100 }
+        );
+        // Let the fixed fixture packets drain, then observe the freeze.
+        await wait(1200);
+        const deadline = Date.now() + 2000;
+        while (onStall.mock.calls.length === 0 && Date.now() < deadline) {
+            await wait(10);
+        }
+        expect(onStall.mock.calls.length).toBeGreaterThanOrEqual(1);
+        const firstCalls = onStall.mock.calls.length;
+        expect(onStall.mock.calls[0]?.[0]).toMatchObject({ stalledMs: expect.any(Number) });
+
+        await wait(180);
+        expect(onStall.mock.calls.length).toBe(firstCalls);
+
+        await withTimeout(session.stop(), 1000);
+        await wait(60);
+        expect(onStall.mock.calls.length).toBe(firstCalls);
+        const result = await withTimeout(started, 1000);
+        expect(result.aborted).toBe(true);
+    });
+
+    it('rearms the stall watchdog when the callback rejects or returns false', async () => {
+        const output = new PassThrough();
+        output.write(readFileSync(shortFixture));
+        mockPrepared(output);
+        const { streamer } = fakeStreamer();
+        const session = new PersistentStream(streamer);
+        const onStall = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('transient'))
+            .mockResolvedValueOnce(false)
+            .mockResolvedValue(undefined);
+
+        const started = session.start(
+            'http://example.test/stalled-retry',
+            { ...options(), onStall, stallTimeoutMs: 100 }
+        );
+        await wait(1200);
+        const deadline = Date.now() + 2000;
+        while (onStall.mock.calls.length < 3 && Date.now() < deadline) {
+            await wait(10);
+        }
+        expect(onStall).toHaveBeenCalledTimes(3);
+        await withTimeout(session.stop(), 1000);
+        const result = await withTimeout(started, 1000);
+        expect(result.aborted).toBe(true);
+    });
+
+    it('does not run the stall watchdog when onStall is absent', async () => {
+        const output = new PassThrough();
+        output.write(readFileSync(shortFixture));
+        mockPrepared(output);
+        const { streamer } = fakeStreamer();
+        const session = new PersistentStream(streamer);
+        const started = session.start('http://example.test/no-watchdog', {
+            ...options(),
+            stallTimeoutMs: 100,
+        });
+        await wait(60);
+        await withTimeout(session.stop(), 1000);
+        const result = await withTimeout(started, 1000);
+        expect(result.aborted).toBe(true);
     });
 
     it('stops a live source without leaving a busy loop behind', async () => {

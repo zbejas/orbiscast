@@ -154,8 +154,95 @@ export function formatBitrate(kbps: number | null | undefined): string {
     return `${formatCount(kbps)} kbps`;
 }
 
-export function toDateKey(value: number | Date = Date.now()): string {
+function safeTimeZone(timeZone?: string): string | undefined {
+    if (!timeZone) return undefined;
+    try {
+        new Intl.DateTimeFormat(DEFAULT_LOCALE, { timeZone }).format(new Date(0));
+        return timeZone;
+    } catch {
+        return undefined;
+    }
+}
+
+function timeZoneOffsetMs(timestamp: number, timeZone: string): number {
+    const formatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    });
+    const values: Record<string, string> = {};
+    for (const part of formatter.formatToParts(new Date(timestamp))) {
+        if (part.type !== 'literal') {
+            values[part.type] = part.value;
+        }
+    }
+    const asUtc = Date.UTC(
+        Number(values.year),
+        Number(values.month) - 1,
+        Number(values.day),
+        Number(values.hour),
+        Number(values.minute),
+        Number(values.second)
+    );
+    return asUtc - Math.floor(timestamp / 1000) * 1000;
+}
+
+const OFFSET_SAMPLE_HOURS = [-48, -24, -12, -6, -3, -1, 0, 1, 3, 6, 12, 24, 48];
+
+function localDayStart(year: number, month: number, day: number, timeZone: string): number {
+    const naive = Date.UTC(year, month - 1, day);
+    const targetKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const offsets = new Set<number>();
+    for (const hours of OFFSET_SAMPLE_HOURS) {
+        offsets.add(timeZoneOffsetMs(naive + hours * HOUR, timeZone));
+    }
+
+    let earliest: number | null = null;
+    let earliestAfter: number | null = null;
+    for (const offset of offsets) {
+        const candidate = naive - offset;
+        const candidateKey = toDateKey(candidate, timeZone);
+        if (candidateKey === targetKey) {
+            if (earliest === null || candidate < earliest) {
+                earliest = candidate;
+            }
+        } else if (candidateKey > targetKey) {
+            if (earliestAfter === null || candidate < earliestAfter) {
+                earliestAfter = candidate;
+            }
+        }
+    }
+
+    if (earliest !== null) return earliest;
+    if (earliestAfter !== null) return earliestAfter;
+    return naive - timeZoneOffsetMs(naive, timeZone);
+}
+
+export function toDateKey(value: number | Date = Date.now(), timeZone?: string): string {
     const date = dateOf(value);
+    const zone = safeTimeZone(timeZone);
+    if (zone) {
+        const formatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, {
+            timeZone: zone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        });
+        let year = '';
+        let month = '';
+        let day = '';
+        for (const part of formatter.formatToParts(date)) {
+            if (part.type === 'year') year = part.value;
+            if (part.type === 'month') month = part.value;
+            if (part.type === 'day') day = part.value;
+        }
+        return `${year}-${month}-${day}`;
+    }
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
@@ -168,16 +255,38 @@ export function startOfDay(value: number | Date = Date.now()): number {
     return date.getTime();
 }
 
-export function parseDateKey(key: string): number {
-    const [year, month, day] = key.split('-').map(Number);
+export function parseDateKey(key: string, timeZone?: string): number {
+    const parts = key.split('-').map(Number);
+    const [year, month, day] = parts;
     if (!year || !month || !day) return startOfDay();
+    const zone = safeTimeZone(timeZone);
+    if (zone) {
+        return localDayStart(year, month, day, zone);
+    }
     return new Date(year, month - 1, day).getTime();
 }
 
 export function shiftDateKey(key: string, days: number): string {
-    const date = new Date(parseDateKey(key));
-    date.setDate(date.getDate() + days);
-    return toDateKey(date);
+    const parts = key.split('-').map(Number);
+    const [year, month, day] = parts;
+    if (!year || !month || !day) {
+        const date = new Date(parseDateKey(key));
+        date.setDate(date.getDate() + days);
+        return toDateKey(date);
+    }
+    const shifted = new Date(Date.UTC(year, month - 1, day + days));
+    const nextYear = String(shifted.getUTCFullYear()).padStart(4, '0');
+    const nextMonth = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const nextDay = String(shifted.getUTCDate()).padStart(2, '0');
+    return `${nextYear}-${nextMonth}-${nextDay}`;
+}
+
+export function getDayBounds(key: string, timeZone?: string): { start: number; end: number } {
+    const nextKey = shiftDateKey(key, 1);
+    return {
+        start: parseDateKey(key, timeZone),
+        end: parseDateKey(nextKey, timeZone),
+    };
 }
 
 export function clamp(value: number, min: number, max: number): number {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { useQueryClient } from '@tanstack/react-query';
 import { Cog, Film, Save, Server, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
-import type { SettingsDto } from '@shared/types';
+import { FFMPEG_PROFILES, type FfmpegProfile, type SettingsDto } from '@shared/types';
 import {
     Button,
     ErrorState,
@@ -58,6 +58,45 @@ const LOG_LEVELS: Array<{ value: SettingsDto['logLevel']; label: string }> = [
     { value: 'debug', label: 'Debug' },
 ];
 
+const FFMPEG_PROFILE_META: Record<
+    FfmpegProfile,
+    { label: string; description: string }
+> = {
+    default: {
+        label: 'Default',
+        description:
+            'Balanced FFmpeg behavior. Uses low-latency input flags when Minimize latency is on for IPTV.',
+    },
+    smooth: {
+        label: 'Smooth',
+        description: 'Larger probes and buffers for steadier playback on jittery streams.',
+    },
+    'low-latency': {
+        label: 'Low latency',
+        description:
+            'Valid low_delay flags for the shortest live delay. On-demand keeps provider buffering.',
+    },
+    quality: {
+        label: 'Quality',
+        description: 'Deeper probe and analysis for reliable source detection and steady output.',
+    },
+    'iptv-resilience': {
+        label: 'IPTV resilience',
+        description:
+            'Deeper probing, reconnect, and timestamp/corrupt handling for unstable IPTV streams.',
+    },
+    recommended: {
+        label: 'Recommended',
+        description:
+            'Jitter-tolerant live profile with modest probes, reconnect, genpts, discardcorrupt, and rw_timeout.',
+    },
+};
+
+const FFMPEG_PROFILE_OPTIONS = FFMPEG_PROFILES.map((value) => ({
+    value,
+    ...FFMPEG_PROFILE_META[value],
+}));
+
 type SettingsSectionId = 'streaming' | 'sources' | 'general' | 'auth';
 
 interface SettingsSection {
@@ -69,7 +108,7 @@ interface SettingsSection {
 
 const SETTINGS_SECTIONS: SettingsSection[] = [
     { id: 'streaming', label: 'Streaming', hint: 'Encoder and playback', icon: SlidersHorizontal },
-    { id: 'sources', label: 'Sources', hint: 'Plex and Jellyfin', icon: Server },
+    { id: 'sources', label: 'Sources', hint: 'Plex, Jellyfin, and Emby', icon: Server },
     { id: 'general', label: 'General', hint: 'Time, URLs, and logs', icon: Cog },
     { id: 'auth', label: 'Security', hint: 'Password protection', icon: ShieldCheck },
 ];
@@ -84,7 +123,10 @@ interface SettingsForm {
     minimizeLatency: boolean;
     disableTranscode: boolean;
     defaultStreamTimeout: string;
+    ffmpegProfile: FfmpegProfile;
+    ffmpegMediaProfile: FfmpegProfile;
     playback: SettingsDto['playback'];
+    announcements: SettingsDto['announcements'];
     authEnabled: boolean;
 }
 
@@ -109,7 +151,10 @@ function toForm(settings: SettingsDto): SettingsForm {
         minimizeLatency: settings.stream.minimizeLatency,
         disableTranscode: settings.stream.disableTranscode,
         defaultStreamTimeout: String(settings.stream.defaultStreamTimeout),
+        ffmpegProfile: settings.stream.ffmpegProfile,
+        ffmpegMediaProfile: settings.stream.ffmpegMediaProfile,
         playback: settings.playback,
+        announcements: settings.announcements,
         authEnabled: settings.auth.enabled,
     };
 }
@@ -133,8 +178,11 @@ function toDto(
             minimizeLatency: form.minimizeLatency,
             disableTranscode: form.disableTranscode,
             defaultStreamTimeout: Number(form.defaultStreamTimeout),
+            ffmpegProfile: form.ffmpegProfile,
+            ffmpegMediaProfile: form.ffmpegMediaProfile,
         },
         playback: form.playback,
+        announcements: form.announcements,
         auth: {
             enabled: form.authEnabled,
         },
@@ -152,7 +200,7 @@ function numberError(value: string, min: number, max: number, label: string): st
 function validateField(key: FieldKey, form: SettingsForm): string | undefined {
     switch (key) {
         case 'bitrateVideo':
-            return numberError(form.bitrateVideo, 500, 20000, 'Video bitrate');
+            return numberError(form.bitrateVideo, 500, 50000, 'Video bitrate');
         case 'bitrateVideoMax': {
             const base = numberError(form.bitrateVideoMax, 500, 50000, 'Maximum bitrate');
             if (base) return base;
@@ -162,7 +210,7 @@ function validateField(key: FieldKey, form: SettingsForm): string | undefined {
             return undefined;
         }
         case 'defaultStreamTimeout':
-            return numberError(form.defaultStreamTimeout, 1, 1440, 'Fallback stream timeout');
+            return numberError(form.defaultStreamTimeout, 1, 720, 'Fallback stream timeout');
         case 'timezone':
             return form.timezone.trim() ? undefined : 'Choose a timezone.';
         case 'publicUrl': {
@@ -557,7 +605,7 @@ export default function SettingsPage() {
                                         type="number"
                                         inputMode="numeric"
                                         min={500}
-                                        max={20000}
+                                        max={50000}
                                         step={500}
                                         value={form.bitrateVideo}
                                         onChange={(event) => updateField('bitrateVideo', event.target.value)}
@@ -597,7 +645,7 @@ export default function SettingsPage() {
                                         type="number"
                                         inputMode="numeric"
                                         min={1}
-                                        max={1440}
+                                        max={720}
                                         step={1}
                                         value={form.defaultStreamTimeout}
                                         onChange={(event) =>
@@ -607,6 +655,50 @@ export default function SettingsPage() {
                                         required
                                     />
                                 </Field>
+                                <Field
+                                    label="IPTV playback profile"
+                                    htmlFor="ffmpeg-profile"
+                                    hint={FFMPEG_PROFILE_META[form.ffmpegProfile].description}
+                                >
+                                    <Select
+                                        id="ffmpeg-profile"
+                                        value={form.ffmpegProfile}
+                                        onChange={(event) =>
+                                            updateField(
+                                                'ffmpegProfile',
+                                                event.target.value as FfmpegProfile
+                                            )
+                                        }
+                                    >
+                                        {FFMPEG_PROFILE_OPTIONS.map((profile) => (
+                                            <option key={profile.value} value={profile.value}>
+                                                {profile.label}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
+                                <Field
+                                    label="On-demand playback profile"
+                                    htmlFor="ffmpeg-media-profile"
+                                    hint={FFMPEG_PROFILE_META[form.ffmpegMediaProfile].description}
+                                >
+                                    <Select
+                                        id="ffmpeg-media-profile"
+                                        value={form.ffmpegMediaProfile}
+                                        onChange={(event) =>
+                                            updateField(
+                                                'ffmpegMediaProfile',
+                                                event.target.value as FfmpegProfile
+                                            )
+                                        }
+                                    >
+                                        {FFMPEG_PROFILE_OPTIONS.map((profile) => (
+                                            <option key={profile.value} value={profile.value}>
+                                                {profile.label}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </Field>
                                 <div className="space-y-2 rounded-[20px] bg-bg/30 p-3 sm:col-span-2 sm:mt-1 lg:col-span-1 lg:mt-0">
                                     <Switch
                                         checked={form.minimizeLatency}
@@ -614,7 +706,7 @@ export default function SettingsPage() {
                                             updateField('minimizeLatency', event.target.checked)
                                         }
                                         label="Minimize latency"
-                                        description="Favor a shorter buffer over a steadier stream."
+                                        description="Legacy option: applies low-latency input flags when the IPTV profile is Default."
                                     />
                                     <Switch
                                         checked={form.disableTranscode}
@@ -623,6 +715,17 @@ export default function SettingsPage() {
                                         }
                                         label="Disable transcode"
                                         description="Remux compatible sources and skip re-encoding."
+                                    />
+                                    <Switch
+                                        checked={form.playback.subtitlePlaybackEnabled}
+                                        onChange={(event) =>
+                                            updateField('playback', {
+                                                ...form.playback,
+                                                subtitlePlaybackEnabled: event.target.checked,
+                                            })
+                                        }
+                                        label="Subtitles"
+                                        description="Burn subtitles during media playback when available."
                                     />
                                 </div>
                             </div>
@@ -633,7 +736,7 @@ export default function SettingsPage() {
                         <Section
                             id="sources"
                             title="Media sources"
-                            description="Plex and Jellyfin connections, libraries, virtual channel names, idle timers, and default quality are managed on the Media page."
+                            description="Plex, Jellyfin, and Emby connections, libraries, virtual channel names, idle timers, and default quality are managed on the Media page."
                         >
                             <Link to="/media" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
                                 <Film size={14} aria-hidden="true" />

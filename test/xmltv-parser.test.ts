@@ -19,10 +19,17 @@ const SAMPLE_XMLTV = `<?xml version="1.0" encoding="UTF-8"?>
     <title>News</title>
     <desc>Daily news bulletin</desc>
     <category>News</category>
+    <category>Weather</category>
+    <icon src="http://example.com/news-icon.png" />
+    <image type="poster">http://example.com/news.jpg</image>
     <episode-num system="xmltv_ns">0.4.0/1</episode-num>
   </programme>
   <programme start="20240101130000 +0000" stop="20240101140000 +0000" channel="cnn">
     <title>CNN: The Movie</title>
+    <category>Film</category>
+    <category>Talk</category>
+    <icon src="http://example.com/cnn-icon.png" />
+    <image src="http://example.com/cnn-movie.jpg" />
   </programme>
 </tv>`;
 
@@ -62,6 +69,17 @@ describe('extractXMLTVData', () => {
         expect(news?.stop_timestamp).toBe(1704114000);
         expect(news?.season).toBe(1);
         expect(news?.episode).toBe(5);
+        expect(news?.category).toBe('News / Weather');
+        expect(news?.icon).toBe('http://example.com/news-icon.png');
+        expect(news?.image).toBe('http://example.com/news.jpg');
+    });
+
+    it('extracts image URLs from src attributes and joins categories consistently', async () => {
+        const parsed = await extractXMLTVData(xmlPath);
+        const movie = parsed.programmes.find(programme => programme.channel === 'cnn');
+        expect(movie?.category).toBe('Film / Talk');
+        expect(movie?.icon).toBe('http://example.com/cnn-icon.png');
+        expect(movie?.image).toBe('http://example.com/cnn-movie.jpg');
     });
 
     it('strips a duplicated channel name prefix from titles', async () => {
@@ -75,6 +93,15 @@ describe('extractXMLTVData', () => {
         await writeFile(invalidPath, '<not-tv></not-tv>', 'utf8');
 
         const parsed = await extractXMLTVData(invalidPath);
+        expect(parsed.channels).toEqual([]);
+        expect(parsed.programmes).toEqual([]);
+    });
+
+    it('returns empty output for malformed XML without throwing', async () => {
+        const malformedPath = join(workDir, 'malformed.xml');
+        await writeFile(malformedPath, '<tv><programme start="20240101', 'utf8');
+
+        const parsed = await extractXMLTVData(malformedPath);
         expect(parsed.channels).toEqual([]);
         expect(parsed.programmes).toEqual([]);
     });

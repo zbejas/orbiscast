@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { PlaybackStateDto, QueueItemDto, SourceDto } from '@shared/types';
+import type {
+    MediaSourceKind,
+    PlaybackStateDto,
+    QueueItemDto,
+    SourceDto,
+} from '@shared/types';
 import {
     ChannelMark,
     EmptyState,
@@ -35,6 +40,7 @@ import {
 } from '@/components';
 import {
     useDiscordStatus,
+    useGuide,
     useLogs,
     useNow,
     usePausePlayback,
@@ -46,6 +52,7 @@ import {
     useResumePlayback,
     useSeekPlayback,
     useSetSubtitle,
+    useSettings,
     useSkipPlayback,
     useSources,
     useStopPlayback,
@@ -58,13 +65,21 @@ import {
     formatDuration,
     formatElapsed,
     formatRelative,
+    formatTimeRange,
     formatUptime,
     initials,
+    toDateKey,
 } from '@/lib/format';
 import { playbackPositionMs } from '@/lib/playback';
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The request did not complete. Try again.';
+}
+
+function sourceKindLabel(kind: MediaSourceKind): string {
+    if (kind === 'jellyfin') return 'Jellyfin';
+    if (kind === 'emby') return 'Emby';
+    return 'Plex';
 }
 
 function toSubtitleMode(value: string): 'auto' | 'off' | number {
@@ -129,12 +144,17 @@ function LivePlaybackCard() {
     const seek = useSeekPlayback();
     const skip = useSkipPlayback();
     const setSubtitle = useSetSubtitle();
+    const settings = useSettings();
     const currentItem = useCurrentMediaItem(
         playback.data?.mode === 'media',
         playback.data?.queueItemId ?? null
     );
     const toast = useToast();
     const now = useNow(1_000);
+    const timezone =
+        settings.data?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const guide = useGuide(toDateKey(now, timezone), timezone);
+    const subtitlesEnabled = settings.data?.playback.subtitlePlaybackEnabled ?? true;
 
     if (playback.isPending) {
         return (
@@ -175,6 +195,26 @@ function LivePlaybackCard() {
     const subtitleStreams =
         currentItem.data?.streams.filter((stream) => stream.type === 'subtitle') ?? [];
     const subtitleValue = queueItem ? String(queueItem.subtitleMode) : 'auto';
+    const iptvChannel =
+        state.mode === 'iptv' && state.iptvChannelId != null
+            ? (guide.data?.channels.find((channel) => channel.id === state.iptvChannelId) ?? null)
+            : null;
+    const iptvChannelKey =
+        iptvChannel?.tvgId != null ? `${iptvChannel.sourceId}:${iptvChannel.tvgId}` : null;
+    const iptvProgrammes =
+        iptvChannelKey != null
+            ? (guide.data?.programmes ?? [])
+                  .filter(
+                      (programme) =>
+                          `${programme.sourceId}:${programme.channelTvgId}` === iptvChannelKey
+                  )
+                  .sort((a, b) => a.start - b.start)
+            : [];
+    const currentProgramme =
+        iptvProgrammes.find((programme) => programme.start <= now && programme.stop > now) ?? null;
+    const nextProgramme = currentProgramme
+        ? (iptvProgrammes.find((programme) => programme.start >= currentProgramme.stop) ?? null)
+        : (iptvProgrammes.find((programme) => programme.start > now) ?? null);
     const tone = state.mode === 'iptv' ? 'live' : state.mode === 'media' ? 'plex' : 'neutral';
     const displayViewers = state.mode === 'idle' ? null : state.viewers;
     const frameTone =
@@ -320,6 +360,59 @@ function LivePlaybackCard() {
                                     ) : null}
                                 </div>
 
+                                {state.mode === 'iptv' ? (
+                                    <div className="mt-4 max-w-xl border-t border-border/50 pt-4">
+                                        <div className="flex items-start gap-2.5">
+                                            <ChannelMark
+                                                name={iptvChannel?.name ?? state.title ?? 'Live'}
+                                                size="sm"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                {guide.isPending ? (
+                                                    <p className="text-sm text-text-muted">
+                                                        Loading guide
+                                                    </p>
+                                                ) : currentProgramme ? (
+                                                    <>
+                                                        <p className="text-sm font-medium leading-5 text-text">
+                                                            {currentProgramme.title}
+                                                        </p>
+                                                        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-text-muted">
+                                                            {formatTimeRange(
+                                                                currentProgramme.start,
+                                                                currentProgramme.stop,
+                                                                timezone
+                                                            )}
+                                                        </p>
+                                                    </>
+                                                ) : (
+                                                    <p className="text-xs leading-relaxed text-text-muted">
+                                                        {guide.isError
+                                                            ? 'Guide unavailable for this channel.'
+                                                            : iptvChannel
+                                                              ? 'No guide data for this channel.'
+                                                              : 'Guide data is not available.'}
+                                                    </p>
+                                                )}
+                                                {nextProgramme ? (
+                                                    <p className="mt-1.5 text-[11px] leading-4 text-text-muted">
+                                                        Next:{' '}
+                                                        <span className="text-text">
+                                                            {nextProgramme.title}
+                                                        </span>{' '}
+                                                        ·{' '}
+                                                        {formatTimeRange(
+                                                            nextProgramme.start,
+                                                            nextProgramme.stop,
+                                                            timezone
+                                                        )}
+                                                    </p>
+                                                ) : null}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : null}
+
                                 {state.watching.length > 0 ? (
                                     <div className="mt-4">
                                         <p
@@ -372,12 +465,16 @@ function LivePlaybackCard() {
                                         label="Subtitles"
                                         htmlFor="dashboard-subtitles"
                                         className="mt-3 max-w-xs"
-                                        hint="Changes apply to the live stream."
+                                        hint={
+                                            subtitlesEnabled
+                                                ? 'Changes apply to the live stream.'
+                                                : 'Subtitles are disabled in playback preferences.'
+                                        }
                                     >
                                         <Select
                                             id="dashboard-subtitles"
-                                            value={subtitleValue}
-                                            disabled={setSubtitle.isPending}
+                                            value={subtitlesEnabled ? subtitleValue : 'off'}
+                                            disabled={!subtitlesEnabled || setSubtitle.isPending}
                                             onChange={(event) =>
                                                 setSubtitle.mutate(
                                                     toSubtitleMode(event.target.value),
@@ -472,9 +569,13 @@ function LivePlaybackCard() {
                                             <ArrowRight size={14} aria-hidden="true" />
                                         </Link>
                                     ) : null}
-                                    {state.mode === 'placeholder' ? (
-                                        <Link to="/media" className={buttonStyles({ variant: 'secondary' })}>
+                                    {state.mode === 'media' || state.mode === 'placeholder' ? (
+                                        <Link
+                                            to="/media?queue=open"
+                                            className={buttonStyles({ variant: 'secondary' })}
+                                        >
                                             Open queue
+                                            <ArrowRight size={14} aria-hidden="true" />
                                         </Link>
                                     ) : null}
                                 </div>
@@ -506,7 +607,7 @@ function UpNextCard() {
                     ) : null}
                 </div>
                 <Link
-                    to="/media"
+                    to="/media?queue=open"
                     className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-medium text-blurple-text transition-colors duration-200 hover:bg-blurple/10 hover:text-[#a5acff]"
                 >
                     Open queue
@@ -779,7 +880,7 @@ function ConnectionBar() {
                             {media.isPending
                                 ? 'Checking'
                                 : mediaSource
-                                  ? `${mediaSource.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'} · ${mediaSource.name}`
+                                  ? `${sourceKindLabel(mediaSource.kind)} · ${mediaSource.name}`
                                   : 'Not configured'}
                         </dd>
                         <dd className="mt-1 truncate text-[11px] text-text-muted">

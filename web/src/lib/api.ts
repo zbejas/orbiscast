@@ -16,6 +16,7 @@ import type {
     SetupStatusDto,
     SourceDto,
 } from '@shared/types';
+import type { VoiceRoutesDto } from '@shared/voice-routes';
 import type {
     AuthConfig,
     AuthSession,
@@ -367,6 +368,14 @@ export const api = {
                 method: 'PUT',
                 body: JSON.stringify({ roleIds }),
             }),
+        setVoiceRoutes: (guildId: string, routes: VoiceRoutesDto) =>
+            request<{ routes: VoiceRoutesDto }>(
+                `/discord/guilds/${encodeURIComponent(guildId)}/voice-routes`,
+                {
+                    method: 'PUT',
+                    body: JSON.stringify({ routes }),
+                }
+            ),
     },
 
     logs: {
@@ -384,6 +393,7 @@ export const api = {
                 body: JSON.stringify({
                     stream: settings.stream,
                     playback: settings.playback,
+                    announcements: settings.announcements,
                     auth: settings.auth,
                     ui: {
                         timezone: settings.timezone,
@@ -397,6 +407,11 @@ export const api = {
             request<SettingsDto>('/settings', {
                 method: 'PATCH',
                 body: JSON.stringify({ playback }),
+            }),
+        updateAnnouncements: (announcements: Partial<SettingsDto['announcements']>) =>
+            request<SettingsDto>('/settings', {
+                method: 'PATCH',
+                body: JSON.stringify({ announcements }),
             }),
         updateRecentVoiceChannels: (channels: RecentVoiceChannelDto[]) =>
             request<SettingsDto>('/settings/recent-voice-channels', {

@@ -7,6 +7,7 @@ import type {
     SetupStatusDto,
     SourceDto,
 } from '@shared/types';
+import type { VoiceRoutesDto } from '@shared/voice-routes';
 import { ApiError } from './api';
 import type {
     AuthConfig,
@@ -93,6 +94,8 @@ const programmes: ProgrammeDto[] = channels.map(channel => ({
     start: Math.floor((Date.now() - HOUR) / 1000),
     stop: Math.floor((Date.now() + HOUR) / 1000),
     category: channel.group,
+    icon: null,
+    image: null,
 }));
 
 let settings: SettingsDto = {
@@ -107,10 +110,17 @@ let settings: SettingsDto = {
         minimizeLatency: true,
         disableTranscode: false,
         defaultStreamTimeout: 10,
+        ffmpegProfile: 'default',
+        ffmpegMediaProfile: 'default',
     },
     playback: {
         autoplayNextEpisode: false,
         autoSkipIntro: false,
+        subtitlePlaybackEnabled: true,
+    },
+    announcements: {
+        enabled: false,
+        channelId: '',
     },
     auth: { enabled: false },
 };
@@ -159,6 +169,7 @@ const discordStatus: DiscordStatusDto = {
             name: 'Demo Guild',
             iconUrl: null,
             allowedRoleIds: [],
+            voiceRoutes: {},
             roles: [],
             voiceChannels: [
                 { id: 'demo-voice', name: 'General', guildId: 'demo-guild' },
@@ -289,6 +300,12 @@ export const mockApi = {
         guild.allowedRoleIds = roleIds;
         return guild;
     },
+    setGuildVoiceRoutes: async (guildId: string, routes: VoiceRoutesDto) => {
+        const guild = discordStatus.guilds.find(item => item.id === guildId);
+        if (!guild) throw new ApiError(404, 'not_found', 'Guild not found');
+        guild.voiceRoutes = routes;
+        return { routes };
+    },
 
     getLogs: async (_query: LogQuery): Promise<LogPage> => ({
         items: [
@@ -305,6 +322,13 @@ export const mockApi = {
     getSettings: async () => settings,
     updateSettings: async (next: SettingsDto) => {
         settings = next;
+        return settings;
+    },
+    updateAnnouncements: async (announcements: Partial<SettingsDto['announcements']>) => {
+        settings = {
+            ...settings,
+            announcements: { ...settings.announcements, ...announcements },
+        };
         return settings;
     },
     getSetup: async (): Promise<SetupStatusDto> => ({

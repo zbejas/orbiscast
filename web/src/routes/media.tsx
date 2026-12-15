@@ -2,6 +2,7 @@ import {
     useDeferredValue,
     useEffect,
     useId,
+    useMemo,
     useRef,
     useState,
     type KeyboardEvent,
@@ -124,6 +125,12 @@ type PlayTarget =
 
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'The request did not complete. Try again.';
+}
+
+function sourceKindLabel(kind: MediaSourceDto['kind']): string {
+    if (kind === 'jellyfin') return 'Jellyfin';
+    if (kind === 'emby') return 'Emby';
+    return 'Plex';
 }
 
 function toSubtitleMode(value: string): SubtitleMode {
@@ -302,7 +309,7 @@ function SourceTabs({
                                 }}
                                 onClick={() => onChange(source.id)}
                                 onKeyDown={(event) => handleKeyDown(event, source, index)}
-                                title={`${source.name} · ${status}. Drag to reorder.`}
+                                title={`${source.name} · ${sourceKindLabel(source.kind)} · ${status}. Drag to reorder.`}
                                 className={cn(
                                     'oc-control group inline-flex min-h-11 shrink-0 cursor-grab items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-[background-color,color,box-shadow] duration-200 active:cursor-grabbing',
                                     selected
@@ -333,6 +340,9 @@ function SourceTabs({
                                     )}
                                 />
                                 {source.name}
+                                <span className="text-[11px] font-normal text-text-faint">
+                                    {sourceKindLabel(source.kind)}
+                                </span>
                                 <span className="sr-only">, {status}</span>
                             </button>
                         );
@@ -580,6 +590,7 @@ function QueuePanel({
     const settings = useSettings();
     const updatePlayback = useUpdatePlaybackPreferences();
     const setSubtitle = useSetSubtitle();
+    const subtitlesEnabled = settings.data?.playback.subtitlePlaybackEnabled ?? true;
     const currentItem = useCurrentMediaItem(
         playback.data?.mode === 'media',
         playback.data?.queueItemId ?? null
@@ -682,12 +693,16 @@ function QueuePanel({
                         <Field
                             label="Subtitles"
                             htmlFor="current-subtitles"
-                            hint="Changes apply to the live stream."
+                            hint={
+                                subtitlesEnabled
+                                    ? 'Changes apply to the live stream.'
+                                    : 'Subtitles are disabled in playback preferences.'
+                            }
                         >
                             <Select
                                 id="current-subtitles"
-                                value={subtitleValue}
-                                disabled={setSubtitle.isPending}
+                                value={subtitlesEnabled ? subtitleValue : 'off'}
+                                disabled={!subtitlesEnabled || setSubtitle.isPending}
                                 onChange={(event) =>
                                     setSubtitle.mutate(toSubtitleMode(event.target.value), {
                                         onSuccess: () =>
@@ -860,6 +875,18 @@ function QueuePanel({
                     }
                     label="Skip intros"
                     description="Jump past Plex intro markers."
+                />
+                <Switch
+                    checked={settings.data?.playback.subtitlePlaybackEnabled ?? true}
+                    disabled={!settings.data || updatePlayback.isPending}
+                    onChange={(event) =>
+                        updatePlayback.mutate(
+                            { subtitlePlaybackEnabled: event.target.checked },
+                            { onError: reportError }
+                        )
+                    }
+                    label="Subtitles"
+                    description="Burn subtitles during media playback when available."
                 />
             </div>
 
@@ -1320,6 +1347,7 @@ function VoicePromptDialog({
 export default function MediaPage() {
     const [libraryKey, setLibraryKey] = useState('');
     const [search, setSearch] = useState('');
+    const [genre, setGenre] = useState('all');
     const deferredSearch = useDeferredValue(search);
     const [view, setView] = useState<View>(() => {
         const params = new URLSearchParams(window.location.search);
@@ -1330,7 +1358,9 @@ export default function MediaPage() {
             : { kind: 'library' };
     });
     const skipViewReset = useRef(true);
-    const [queueOpen, setQueueOpen] = useState(false);
+    const [queueOpen, setQueueOpen] = useState(
+        () => new URLSearchParams(window.location.search).get('queue') === 'open'
+    );
     const isWideMedia = useIsWideMedia();
     const [itemLimit, setItemLimit] = useState(INITIAL_MEDIA_ITEMS);
     const [prompt, setPrompt] = useState<PlayTarget | null>(null);
@@ -1393,14 +1423,26 @@ export default function MediaPage() {
     const playableLibraries = libraryList.filter(isPlayableLibrary);
     const enabledLibraries = playableLibraries.filter((library) => library.enabled);
     const itemList = items.data ?? [];
-    const visibleItems = itemList.slice(0, itemLimit);
-    const remainingItems = Math.max(0, itemList.length - visibleItems.length);
+    const genreOptions = useMemo(() => {
+        const list = items.data ?? [];
+        return Array.from(new Set(list.flatMap((item) => item.genres ?? []))).sort((a, b) =>
+            a.localeCompare(b)
+        );
+    }, [items.data]);
+    const filteredItems =
+        genre === 'all'
+            ? itemList
+            : itemList.filter((item) => (item.genres ?? []).includes(genre));
+    const visibleItems = filteredItems.slice(0, itemLimit);
+    const remainingItems = Math.max(0, filteredItems.length - visibleItems.length);
     const childItems = children.data ?? [];
 
     const enqueue = useEnqueue();
     const enqueueSeason = useEnqueueSeason();
     const stop = useStopPlayback();
     const settings = useSettings();
+    const subtitlesEnabled = settings.data?.playback.subtitlePlaybackEnabled ?? true;
+    const effectiveSubtitleMode: SubtitleMode = subtitlesEnabled ? toSubtitleMode(subtitle) : 'off';
     const updateRecentChannels = useUpdateRecentVoiceChannels();
     const startMedia = useStartMediaPlayback();
     const playQueue = usePlayQueueItem();
@@ -1411,6 +1453,16 @@ export default function MediaPage() {
     const toast = useToast();
 
     useEffect(() => {
+        const url = new URL(window.location.href);
+        if (queueOpen) {
+            url.searchParams.set('queue', 'open');
+        } else {
+            url.searchParams.delete('queue');
+        }
+        window.history.replaceState(window.history.state, '', url);
+    }, [queueOpen]);
+
+    useEffect(() => {
         if (sourceList.length > 0 && !sourceList.some((source) => source.id === selectedSourceId)) {
             setSelectedSourceId(sourceList[0]?.id ?? 0);
         }
@@ -1419,6 +1471,7 @@ export default function MediaPage() {
     useEffect(() => {
         setLibraryKey('');
         setSearch('');
+        setGenre('all');
         if (skipViewReset.current) {
             skipViewReset.current = false;
             return;
@@ -1427,8 +1480,14 @@ export default function MediaPage() {
     }, [selectedSourceId]);
 
     useEffect(() => {
+        if (genre !== 'all' && !genreOptions.includes(genre)) {
+            setGenre('all');
+        }
+    }, [genre, genreOptions]);
+
+    useEffect(() => {
         setItemLimit(INITIAL_MEDIA_ITEMS);
-    }, [selectedSourceId, libraryKey, deferredSearch]);
+    }, [selectedSourceId, libraryKey, deferredSearch, genre]);
 
     const activeLibrary = libraries.data?.find((library) => library.key === libraryKey);
     const queuedCount = queue.data?.filter((item) => item.status === 'queued').length ?? 0;
@@ -1454,12 +1513,14 @@ export default function MediaPage() {
             if (libraryKey !== '') {
                 setLibraryKey('');
                 setSearch('');
+                setGenre('all');
             }
             return;
         }
         if (!enabled.some((library) => library.key === libraryKey)) {
             setLibraryKey(enabled[0].key);
             setSearch('');
+            setGenre('all');
         }
     }, [libraries.data, libraryKey]);
 
@@ -1510,7 +1571,7 @@ export default function MediaPage() {
                 sourceId,
                 itemId: itemDetail.itemId,
                 quality,
-                subtitleMode: toSubtitleMode(subtitle),
+                subtitleMode: effectiveSubtitleMode,
             },
             {
                 onSuccess: () => {
@@ -1533,7 +1594,7 @@ export default function MediaPage() {
             kind: 'item',
             item: itemDetail,
             quality,
-            subtitleMode: toSubtitleMode(subtitle),
+            subtitleMode: effectiveSubtitleMode,
             startOver,
         });
     };
@@ -1544,7 +1605,7 @@ export default function MediaPage() {
             kind: 'season',
             season: itemDetail,
             quality,
-            subtitleMode: toSubtitleMode(subtitle),
+            subtitleMode: effectiveSubtitleMode,
         });
     };
 
@@ -1575,14 +1636,14 @@ export default function MediaPage() {
                       kind: 'item',
                       item: itemDetail,
                       quality,
-                      subtitleMode: toSubtitleMode(subtitle),
+                      subtitleMode: effectiveSubtitleMode,
                       startOver: false,
                   }
         );
         const url = new URL(window.location.href);
         url.searchParams.delete('play');
         window.history.replaceState(window.history.state, '', url);
-    }, [itemDetail, history.isPending, history.data, quality, subtitle, sourceId]);
+    }, [itemDetail, history.isPending, history.data, quality, subtitle, effectiveSubtitleMode, sourceId]);
 
     const confirmPlayback = async (guildId: string, voiceChannelId: string) => {
         if (!prompt) return;
@@ -1729,7 +1790,7 @@ export default function MediaPage() {
                         ? `${sourceList.length} source${sourceList.length === 1 ? '' : 's'} · ${
                               sourceList.filter((source) => source.connected).length
                           } connected`
-                        : 'Plex and Jellyfin on demand'
+                        : 'Plex, Jellyfin, and Emby on demand'
                 }
                 actions={
                     <>
@@ -1764,7 +1825,7 @@ export default function MediaPage() {
                             ? `${sourceList.length} source${sourceList.length === 1 ? '' : 's'} · ${
                                   sourceList.filter((source) => source.connected).length
                               } connected`
-                            : 'Plex and Jellyfin on demand'}
+                            : 'Plex, Jellyfin, and Emby on demand'}
                     </p>
                     <Link
                         to="/media/sources"
@@ -1842,7 +1903,7 @@ export default function MediaPage() {
                         }
                     >
                         {selectedSource.error ??
-                            `${selectedSource.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'} is not reachable. Check the server URL and token.`}
+                            `${sourceKindLabel(selectedSource.kind)} is not reachable. Check the server URL and token.`}
                     </Notice>
                 ) : null}
 
@@ -1860,7 +1921,7 @@ export default function MediaPage() {
                                         compact
                                         icon={Server}
                                         title="No media sources"
-                                        description="Add a Plex or Jellyfin server to browse libraries and open a virtual channel in Discord."
+                                        description="Add a Plex, Jellyfin, or Emby server to browse libraries and open a virtual channel in Discord."
                                         action={
                                             <Link
                                                 to="/media/sources"
@@ -1924,31 +1985,54 @@ export default function MediaPage() {
                                         onChange={(key) => {
                                             setLibraryKey(key);
                                             setSearch('');
+                                            setGenre('all');
                                             setView({ kind: 'library' });
                                         }}
                                     >
-                                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                            <div className="relative w-full sm:max-w-xs">
-                                                <label htmlFor="media-search" className="sr-only">
-                                                    Search this library
-                                                </label>
-                                                <Search
-                                                    size={14}
-                                                    aria-hidden="true"
-                                                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint"
-                                                />
-                                                <Input
-                                                    id="media-search"
-                                                    type="search"
-                                                    value={search}
-                                                    onChange={(event) => setSearch(event.target.value)}
-                                                    placeholder={`Search ${activeLibrary?.title.toLowerCase() ?? 'library'}`}
-                                                    className="pl-8"
-                                                />
+                                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+                                                <div className="relative w-full sm:max-w-xs">
+                                                    <label htmlFor="media-search" className="sr-only">
+                                                        Search this library
+                                                    </label>
+                                                    <Search
+                                                        size={14}
+                                                        aria-hidden="true"
+                                                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint"
+                                                    />
+                                                    <Input
+                                                        id="media-search"
+                                                        type="search"
+                                                        value={search}
+                                                        onChange={(event) => setSearch(event.target.value)}
+                                                        placeholder={`Search ${activeLibrary?.title.toLowerCase() ?? 'library'}`}
+                                                        className="pl-8"
+                                                    />
+                                                </div>
+                                                <div className="w-full sm:w-44">
+                                                    <label htmlFor="media-genre" className="sr-only">
+                                                        Filter by genre
+                                                    </label>
+                                                    <Select
+                                                        id="media-genre"
+                                                        value={genre}
+                                                        disabled={genreOptions.length === 0}
+                                                        onChange={(event) =>
+                                                            setGenre(event.target.value)
+                                                        }
+                                                    >
+                                                        <option value="all">All genres</option>
+                                                        {genreOptions.map((option) => (
+                                                            <option key={option} value={option}>
+                                                                {option}
+                                                            </option>
+                                                        ))}
+                                                    </Select>
+                                                </div>
                                             </div>
                                             <p className="text-xs text-text-muted">
                                                 {items.data
-                                                    ? `${formatCount(visibleItems.length)} of ${formatCount(itemList.length)} item${itemList.length === 1 ? '' : 's'}`
+                                                    ? `${formatCount(visibleItems.length)} of ${formatCount(filteredItems.length)} item${filteredItems.length === 1 ? '' : 's'}`
                                                     : 'Loading library'}
                                             </p>
                                         </div>
@@ -1993,6 +2077,25 @@ export default function MediaPage() {
                                                         ) : undefined
                                                     }
                                                 />
+                                            ) : filteredItems.length === 0 ? (
+                                                <EmptyState
+                                                    compact
+                                                    icon={Film}
+                                                    title="No matching titles"
+                                                    description="No items in this library match the selected genre and search."
+                                                    action={
+                                                        <Button
+                                                            size="sm"
+                                                            variant="secondary"
+                                                            onClick={() => {
+                                                                setGenre('all');
+                                                                setSearch('');
+                                                            }}
+                                                        >
+                                                            Clear filters
+                                                        </Button>
+                                                    }
+                                                />
                                             ) : (
                                                 <>
                                                     <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
@@ -2032,11 +2135,11 @@ export default function MediaPage() {
                                                             <Button
                                                                 variant="ghost"
                                                                 icon={<ChevronsDown size={14} aria-hidden="true" />}
-                                                                onClick={() => setItemLimit(itemList.length)}
+                                                                onClick={() => setItemLimit(filteredItems.length)}
                                                             >
                                                                 Show all
                                                                 <span className="rounded-full bg-white/[0.09] px-2 py-0.5 font-mono text-[11px] tabular-nums">
-                                                                    {formatCount(itemList.length)}
+                                                                    {formatCount(filteredItems.length)}
                                                                 </span>
                                                             </Button>
                                                         </div>
@@ -2184,10 +2287,19 @@ export default function MediaPage() {
                                                 {itemDetail.type === 'movie' || itemDetail.type === 'episode' ? (
                                                     <>
                                                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                                                            <Field label="Subtitles" htmlFor="item-subtitles">
+                                                            <Field
+                                                                label="Subtitles"
+                                                                htmlFor="item-subtitles"
+                                                                hint={
+                                                                    subtitlesEnabled
+                                                                        ? undefined
+                                                                        : 'Subtitles are disabled in playback preferences.'
+                                                                }
+                                                            >
                                                                 <Select
                                                                     id="item-subtitles"
-                                                                    value={subtitle}
+                                                                    value={subtitlesEnabled ? subtitle : 'off'}
+                                                                    disabled={!subtitlesEnabled}
                                                                     onChange={(event) => setSubtitle(event.target.value)}
                                                                 >
                                                                     <option value="auto">Auto (match the file)</option>
