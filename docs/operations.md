@@ -201,6 +201,8 @@ npm run admin -- auth status --data-dir=/srv/orbiscast
 - **Public URL must be reachable by Discord.** A LAN-only or missing Public URL causes embeds to omit images. Reverse proxies must forward `/embed/assets` without auth or cookie stripping that breaks the image request.
 - **Rotating `keys.json` invalidates asset URLs.** Existing Discord embeds keep their old URLs and stop loading images after a key change.
 - **Auto encoder selection prefers software.** Do not assume NVENC or VAAPI is used when `ORBISCAST_VIDEO_ENCODER` is unset. Explicit hardware modes are probed and fall back to software with a warning.
+- **Discord bitrates default below the non-Nitro ceiling.** New settings default to 3500 kbps target and 4500 kbps max. Higher values can exceed Discord's roughly 4 Mbps delivery limit and cause high-motion freezes; raise them only when the account tier and uplink support it.
+- **Streaming native versions.** `node-av` stays on `6.2.0` inside `discord-video-stream` 7.0.0's `^6.1.1` range. `package.json` overrides `@lng2004/node-datachannel` to `0.33.2-20260921` for the RTX patch; keep the patch and override together and update them only when the streaming library declares support.
 - **Guide times use the settings timezone.** The process applies `settings.ui.timezone` to `TZ` on boot and settings update, and guide day bounds use the timezone helper rather than assuming a fixed 24-hour day.
 
 ## Related docs

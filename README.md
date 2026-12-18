@@ -23,7 +23,7 @@ Each media source adds a virtual on-demand channel. When selected in Discord it 
 
 | Requirement | Notes |
 |---|---|
-| Node.js 22.12 or newer | Better Auth is ESM-only and needs `require(esm)` support. |
+| Node.js 22.22 or newer | Better Auth is ESM-only and needs `require(esm)` support. |
 | FFmpeg on `PATH` | Must include `libzmq` for the `azmq` audio filter used by the streaming library. Debian's `ffmpeg` package includes it. Static builds bundled with `node-av` do not. |
 | A Discord bot token and a Discord user token | The bot exposes slash commands. The user token performs the actual voice stream. |
 | An IPTV M3U playlist | One or more sources. XMLTV is optional. |

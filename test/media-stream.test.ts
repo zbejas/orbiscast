@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AV_NOPTS_VALUE } from 'node-av';
 import {
     AudioStream,
     AV_SYNC_MAX_MS,
@@ -9,11 +10,11 @@ import {
     type MediaPacket,
 } from '../src/modules/streaming/media-stream';
 
-function packet(pts: number): MediaPacket {
+function packet(pts: number, duration = 0): MediaPacket {
     return {
         data: Buffer.from([1]),
         pts,
-        duration: 0,
+        duration,
         timeBase: { num: 1, den: 1000 },
         free: () => undefined,
     };
@@ -61,6 +62,60 @@ describe('BaseMediaStream pause', () => {
 });
 
 describe('BaseMediaStream sync pacing', () => {
+    it('sends packets without a PTS immediately without pacing', async () => {
+        const frametimes: number[] = [];
+        const stream = new VideoStream({
+            sendVideoFrame: (_frame, frametime) => frametimes.push(frametime),
+            sendAudioFrame: () => undefined,
+        });
+        await new Promise<void>((resolve, reject) =>
+            stream.write(
+                { ...packet(0), pts: AV_NOPTS_VALUE },
+                error => (error ? reject(error) : resolve())
+            )
+        );
+        expect(frametimes).toEqual([0]);
+        stream.destroy();
+    });
+
+    it('does not block video while the audio timestamp is stalled', async () => {
+        const sent: Buffer[] = [];
+        const video = createStream(sent);
+        const audio = new AudioStream({
+            sendVideoFrame: () => undefined,
+            sendAudioFrame: () => undefined,
+        });
+        video.syncStream = audio;
+
+        await new Promise<void>(resolve => audio.write(packet(0), () => resolve()));
+        await new Promise<void>((resolve, reject) =>
+            video.write(packet(0, 33), error => (error ? reject(error) : resolve()))
+        );
+        const startedAt = performance.now();
+        await new Promise<void>((resolve, reject) =>
+            video.write(packet(500, 33), error => (error ? reject(error) : resolve()))
+        );
+        expect(performance.now() - startedAt).toBeLessThan(200);
+        expect(sent).toHaveLength(2);
+        audio.destroy();
+        video.destroy();
+    });
+
+    it('re-anchors a 500ms PTS gap instead of sleeping through it', async () => {
+        const sent: Buffer[] = [];
+        const video = createStream(sent);
+        await new Promise<void>((resolve, reject) =>
+            video.write(packet(0, 33), error => (error ? reject(error) : resolve()))
+        );
+        const startedAt = performance.now();
+        await new Promise<void>((resolve, reject) =>
+            video.write(packet(500, 33), error => (error ? reject(error) : resolve()))
+        );
+        expect(performance.now() - startedAt).toBeLessThan(200);
+        expect(sent).toHaveLength(2);
+        video.destroy();
+    });
+
     it('does not busy-spin on zero-duration frames and exits when reset', async () => {
         const sent: Buffer[] = [];
         const video = createStream(sent);

@@ -79,6 +79,22 @@ describe('discord-video-stream fixes', () => {
         expect(() => send.call(broken, Buffer.alloc(4), 40)).not.toThrow();
     });
 
+    it('adds the RTX SSRC before building the video packetizer', () => {
+        setVideoPacerFloor(0);
+        const addRtxSSRC = vi.fn();
+        const wrapper = {
+            mediaConnection: {
+                webRtcParams: { audioSsrc: 11, videoSsrc: 22, rtxSsrc: 33 },
+            },
+            _videoDef: { addRtxSSRC },
+            _setMediaHandler: () => undefined,
+        };
+
+        lib.WebRtcConnWrapper.prototype.setPacketizer.call(wrapper, 'H264');
+
+        expect(addRtxSSRC).toHaveBeenCalledWith(22, 33);
+    });
+
     it('keeps the video pacer above the configured floor', () => {
         setVideoPacerFloor(7500 * 1000 * VIDEO_PACER_MAX_MULTIPLIER);
         const pacer = { setBitrate: vi.fn() };
@@ -98,6 +114,28 @@ describe('discord-video-stream fixes', () => {
         expect(pacer.setBitrate).toHaveBeenCalledTimes(1);
         expect(pacer.setBitrate.mock.calls[0][0]).toBe(18_750_000);
         setVideoPacerFloor(0);
+    });
+
+    it('patches the ESM module instance used by tsx as well as the require copy', async () => {
+        await applyLibraryFixes();
+        const { pathToFileURL } = await import('node:url');
+        const wrapperUrl = pathToFileURL(
+            join(dist, 'client', 'voice', 'WebRtcWrapper.js')
+        ).href;
+        const writerUrl = pathToFileURL(
+            join(dist, 'client', 'processing', 'AnnexBBitstreamReaderWriter.js')
+        ).href;
+        const esmWrapper = await import(wrapperUrl);
+        const esmWriter = await import(writerUrl);
+        expect(
+            (esmWrapper.WebRtcConnWrapper.prototype.sendVideoFrame as any).__orbiscastGuarded
+        ).toBe(true);
+        expect(
+            (esmWrapper.WebRtcConnWrapper.prototype.setPacketizer as any).__orbiscastRtxPatched
+        ).toBe(true);
+        expect(
+            () => new esmWriter.AnnexBBitstreamWriter().writeSignedExpGolomb(0)
+        ).not.toThrow();
     });
 
     it('is safe to apply more than once', async () => {

@@ -13,6 +13,7 @@ import {
     Demuxer,
     Packet,
     avGetCodecName,
+    avGuessFrameRate,
 } from 'node-av';
 import type { Stream } from 'node-av';
 
@@ -25,7 +26,13 @@ const ALLOWED_VIDEO_CODECS = new Set<number>([
 ]);
 
 const READ_BUFFER_SIZE = 8192;
-const PIPE_HIGH_WATER_MARK = 128;
+/** Keep only about half a second of video queued between demux and pacer. */
+const PIPE_HIGH_WATER_MARK = 16;
+
+/** H.264 Access Unit Delimiter NAL unit type. */
+const H264_AUD_NAL_TYPE = 9;
+/** H.265 Access Unit Delimiter NAL unit type. */
+const H265_AUD_NAL_TYPE = 35;
 
 export interface DemuxedVideo {
     index: number;
@@ -146,6 +153,10 @@ export async function demuxStream(
             options: { fflags: 'nobuffer' },
             format,
             bufferSize: READ_BUFFER_SIZE,
+            // findStreamInfo discards the first buffered packets when combined
+            // with `nobuffer`. NUT carries stream headers, so skip probing and
+            // preserve the initial keyframe and SPS/PPS.
+            skipStreamInfo: true,
         });
     } catch (error) {
         signal?.removeEventListener('abort', abortInput);
@@ -226,19 +237,27 @@ export async function demuxStream(
             if (codecId === AV_CODEC_ID_H264) {
                 vbsf.push(BitStreamFilterAPI.create('h264_mp4toannexb', videoStream));
                 vbsf.push(
-                    BitStreamFilterAPI.create('h264_metadata', videoStream, {
-                        options: { aud: 'remove' },
+                    BitStreamFilterAPI.create('filter_units', videoStream, {
+                        options: { remove_types: String(H264_AUD_NAL_TYPE) },
                     })
                 );
-                vbsf.push(BitStreamFilterAPI.create('dump_extra', videoStream));
+                vbsf.push(
+                    BitStreamFilterAPI.create('dump_extra', videoStream, {
+                        options: { freq: 'keyframe' },
+                    })
+                );
             } else if (codecId === AV_CODEC_ID_HEVC) {
                 vbsf.push(BitStreamFilterAPI.create('hevc_mp4toannexb', videoStream));
                 vbsf.push(
-                    BitStreamFilterAPI.create('hevc_metadata', videoStream, {
-                        options: { aud: 'remove' },
+                    BitStreamFilterAPI.create('filter_units', videoStream, {
+                        options: { remove_types: String(H265_AUD_NAL_TYPE) },
                     })
                 );
-                vbsf.push(BitStreamFilterAPI.create('dump_extra', videoStream));
+                vbsf.push(
+                    BitStreamFilterAPI.create('dump_extra', videoStream, {
+                        options: { freq: 'keyframe' },
+                    })
+                );
             } else {
                 vbsf.push(BitStreamFilterAPI.create('null', videoStream));
             }
@@ -246,14 +265,17 @@ export async function demuxStream(
                 objectMode: true,
                 writableHighWaterMark: PIPE_HIGH_WATER_MARK,
             });
+            const guessedRate = avGuessFrameRate(videoStream);
+            const rateNum = guessedRate.num || videoStream.codecpar.frameRate.num;
+            const rateDen = guessedRate.den || videoStream.codecpar.frameRate.den;
             vInfo = {
                 index: videoStream.index,
                 codec: codecId,
                 codecpar: videoStream.codecpar,
                 width: videoStream.codecpar.width ?? 0,
                 height: videoStream.codecpar.height ?? 0,
-                framerate_num: videoStream.codecpar.frameRate.num,
-                framerate_den: videoStream.codecpar.frameRate.den,
+                framerate_num: rateNum,
+                framerate_den: rateDen,
                 avStream: videoStream,
             };
         }

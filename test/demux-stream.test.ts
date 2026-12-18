@@ -77,8 +77,27 @@ describe('demuxStream', () => {
         );
         await media.close();
 
-        expect(videoCount).toBe(272);
-        expect(audioCount).toBe(455);
+        expect(videoCount).toBe(300);
+        expect(audioCount).toBe(501);
+    });
+
+    it('preserves the initial keyframe and stream metadata', async () => {
+        const input = createReadStream(fixture, { highWaterMark: 64 * 1024 });
+        const media = await demuxStream(input, { format: 'nut' });
+        expect(media.video!.width).toBe(64);
+        expect(media.video!.height).toBe(64);
+        expect(media.video!.framerate_num / media.video!.framerate_den).toBe(30);
+
+        const first = await new Promise<any>(resolve => media.video!.stream.once('data', resolve));
+        const ptsMs =
+            (Number(first.pts) / first.timeBase.den) * first.timeBase.num * 1000;
+        expect(ptsMs).toBeLessThan(100);
+        expect(Number(first.flags) & 1).toBe(1);
+        first.free();
+
+        await withTimeout(media.close(), 1000);
+        media.video!.stream.destroy();
+        media.audio!.stream.destroy();
     });
 
     it('rejects an open that is aborted before media arrives', async () => {

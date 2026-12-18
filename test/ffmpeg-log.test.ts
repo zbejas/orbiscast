@@ -6,6 +6,7 @@ import {
     KEYFRAME_INTERVAL_SECONDS,
     KEYFRAME_OPTIONS,
     LOW_LATENCY_INPUT_OPTIONS,
+    OUTPUT_FLUSH_OPTIONS,
 } from '../src/modules/streaming/ffmpeg';
 
 describe('isUsefulFfmpegLine', () => {
@@ -64,5 +65,11 @@ describe('KEYFRAME_OPTIONS', () => {
             '-force_key_frames',
             'expr:gte(t,n_forced*2)',
         ]);
+    });
+});
+
+describe('OUTPUT_FLUSH_OPTIONS', () => {
+    it('flushes NUT output packets instead of buffering them', () => {
+        expect(OUTPUT_FLUSH_OPTIONS).toEqual(['-flush_packets', '1']);
     });
 });

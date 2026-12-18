@@ -297,10 +297,26 @@ export function parseVideoEncoderMode(value: string | undefined): VideoEncoderMo
  * disabled and the encoder is not needed.
  */
 export function defaultSoftwareEncoder(): VideoEncoderGetter {
-    return Encoders.software({
-        x264: { preset: 'veryfast' },
-        x265: { preset: 'veryfast' },
+    const base = Encoders.software({
+        x264: { preset: 'veryfast', tune: 'zerolatency' },
+        x265: { preset: 'veryfast', tune: 'zerolatency' },
     });
+    return ((bitrate: number, bitrateMax: number) => {
+        const settings = base(bitrate, bitrateMax);
+        const h264 = settings.H264;
+        if (!h264 || h264.name !== 'libx264') {
+            return settings;
+        }
+        return {
+            ...settings,
+            H264: {
+                ...h264,
+                // Keep keyframes on the forced cadence instead of emitting
+                // extra large IDRs on scene changes and high-motion cuts.
+                options: [...h264.options, '-x264-params', 'scenecut=0'],
+            },
+        };
+    }) as VideoEncoderGetter;
 }
 
 function openh264Encoder(): VideoEncoderGetter {

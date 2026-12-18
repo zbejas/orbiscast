@@ -51,7 +51,7 @@ PRAGMA synchronous = NORMAL;
 
 Settings are stored as JSON strings, not columns. `SettingsService` merges Zod defaults, validates each section, and rewrites only changed sections. A corrupt or unknown section logs an error and falls back to defaults.
 
-- `stream` holds bitrate limits (`500` to `50000` kbps), `defaultStreamTimeout` (`1` to `720` minutes), `minimizeLatency`, `disableTranscode`, `ffmpegProfile` (IPTV), and `ffmpegMediaProfile` (on-demand). Both profiles default to `default`; legacy profile names `segmentarr` and `custom` map to `default`. Valid profiles are `default`, `smooth`, `low-latency`, `quality`, `iptv-resilience`, and `recommended`.
+- `stream` holds bitrate limits (`500` to `50000` kbps), `defaultStreamTimeout` (`1` to `720` minutes), `minimizeLatency`, `disableTranscode`, `ffmpegProfile` (IPTV), and `ffmpegMediaProfile` (on-demand). Bitrates default to 3500 kbps target and 4500 kbps max. Both profiles default to `default`; legacy profile names `segmentarr` and `custom` map to `default`. Valid profiles are `default`, `smooth`, `low-latency`, `quality`, `iptv-resilience`, and `recommended`.
 - `playback` holds `autoplayNextEpisode` (off), `autoSkipIntro` (off), and `subtitlePlaybackEnabled` (on).
 - `announcements` holds `enabled` (off) and `channelId` (empty or a numeric Discord channel id).
 - `ui` holds timezone, log level, public URL, trusted origins, media source tab order, and recent voice channels.

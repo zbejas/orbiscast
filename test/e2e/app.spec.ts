@@ -41,7 +41,8 @@ test('saves streaming settings', async ({ page }) => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     const bitrate = page.getByLabel('Video bitrate');
-    await bitrate.fill('6200');
+    await bitrate.fill('3800');
+    await page.getByLabel('Maximum bitrate').fill('4800');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(
         page.getByRole('region', { name: 'Notifications' }).getByText('Settings saved')
@@ -51,7 +52,7 @@ test('saves streaming settings', async ({ page }) => {
 test('dismisses a notification toast automatically', async ({ page }) => {
     await page.goto('/settings');
 
-    await page.getByLabel('Video bitrate').fill('6400');
+    await page.getByLabel('Video bitrate').fill('3600');
     await page.getByRole('button', { name: 'Save changes' }).click();
     const toast = page
         .getByRole('region', { name: 'Notifications' })
