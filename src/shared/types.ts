@@ -171,6 +171,7 @@ export interface MediaSourceDto {
     emptyGraceSeconds: number;
     defaultQuality: MediaQuality;
     enabled: boolean;
+    directPlay: boolean;
     connected: boolean;
     error: string | null;
     libraryCount: number;

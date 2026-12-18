@@ -36,6 +36,13 @@
       "when": 1797332485372,
       "tag": "0004_group_visibility_voice_routes",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797612847056,
+      "tag": "0005_dark_doorman",
+      "breakpoints": true
     }
   ]
 }

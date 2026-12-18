@@ -70,6 +70,84 @@ const HTTP_ONLY_INPUT_OPTIONS = new Set([
  * @param fallbackSeconds - Replacement delay for excessive values
  * @returns Rewritten option tokens
  */
+export function hasReconnectAtEofDisabled(args: readonly string[]): boolean {
+    for (let index = 0; index < args.length; index++) {
+        const current = args[index];
+        if (current === undefined) continue;
+        const trimmed = current.trim();
+        if (trimmed === '-reconnect_at_eof') {
+            const next = args[index + 1];
+            if (next !== undefined && next.trim() === '0') return true;
+            index++;
+            continue;
+        }
+        const combined = /^\s*-reconnect_at_eof\s+(\d+)\s*$/.exec(current);
+        if (combined && combined[1] === '0') return true;
+    }
+    return false;
+}
+
+/**
+ * Forces reconnect-at-EOF off across FFmpeg input option lists. Direct media
+ * files are finite HTTP streams, so the streaming library's appended
+ * `-reconnect_at_eof 1` would reopen the file at EOF instead of finishing.
+ *
+ * @param args - Input option tokens, possibly flag/value pairs or combined
+ * @param disabled - True when the input must not reconnect at EOF
+ * @returns Rewritten option tokens
+ */
+export function overrideReconnectAtEofOptions(
+    args: readonly string[],
+    disabled: boolean
+): string[] {
+    if (!disabled) return [...args];
+    const output: string[] = [];
+    for (let index = 0; index < args.length; index++) {
+        const current = args[index];
+        if (current === undefined) continue;
+        const trimmed = current.trim();
+        if (trimmed === '-reconnect_at_eof') {
+            output.push(current);
+            const next = args[index + 1];
+            if (next !== undefined && /^\d+$/.test(next.trim())) {
+                output.push(next.trim() === '0' ? next : '0');
+                index++;
+            }
+            continue;
+        }
+        const combined = /^(\s*-reconnect_at_eof\s+)(\d+)(\s*)$/.exec(current);
+        if (combined) {
+            output.push(
+                combined[2] === '0' ? current : `${combined[1]}0${combined[3]}`
+            );
+            continue;
+        }
+        output.push(current);
+    }
+    return output;
+}
+
+/**
+ * Builds FFmpeg output map options for a selected audio stream ordinal.
+ * The streaming library always maps `0:a:0?`; when a direct file selects a
+ * later audio track, add it and remove the default first audio mapping.
+ *
+ * @param audioStreamIndex - Zero-based audio stream ordinal, or null/0 for default
+ * @returns Additional output options
+ */
+export function buildAudioStreamMapOptions(
+    audioStreamIndex: number | null | undefined
+): string[] {
+    if (
+        typeof audioStreamIndex !== 'number' ||
+        !Number.isInteger(audioStreamIndex) ||
+        audioStreamIndex <= 0
+    ) {
+        return [];
+    }
+    return ['-map', `0:a:${audioStreamIndex}?`, '-map', '-0:a:0?'];
+}
+
 export function clampReconnectDelayOptions(
     args: readonly string[],
     maxDelaySeconds = 30,

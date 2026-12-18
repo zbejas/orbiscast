@@ -297,6 +297,128 @@ describe('Jellyfin provider', () => {
         expect(new URL(prepared.url).searchParams.get('AudioStreamIndex')).toBe('5');
         await provider.shutdown();
     });
+
+    it('direct plays a static stream URL with seek input options and no encoding stop', async () => {
+        const provider = new JellyfinProvider({
+            baseUrl: BASE,
+            token: TOKEN,
+            clientIdentifier: 'device-1',
+            directPlay: true,
+        });
+        const item = detail();
+        item.streams = [
+            {
+                id: 4,
+                index: 4,
+                type: 'audio',
+                codec: 'ac3',
+                language: 'fra',
+                displayTitle: 'French 5.1',
+                default: true,
+                forced: false,
+                burnable: false,
+            },
+            {
+                id: 5,
+                index: 5,
+                type: 'audio',
+                codec: 'aac',
+                language: 'eng',
+                displayTitle: 'English 2.0',
+                default: false,
+                forced: false,
+                burnable: false,
+            },
+        ];
+        const prepared = await provider.preparePlayback({
+            item,
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 60,
+            sessionId: 'session-direct',
+        });
+
+        const url = new URL(prepared.url);
+        expect(url.hostname).toBe('127.0.0.1');
+        expect(prepared.url).not.toContain(TOKEN);
+        expect(url.pathname).toContain('/Videos/movie-1/stream');
+        expect([...url.searchParams.keys()].sort()).toEqual([
+            'DeviceId',
+            'MediaSourceId',
+            'PlaySessionId',
+            'Static',
+        ]);
+        expect(url.searchParams.get('MediaSourceId')).toBe('source-1');
+        expect(url.searchParams.get('PlaySessionId')).toBe('session-direct');
+        expect(url.searchParams.get('DeviceId')).toBe('device-1');
+        expect(url.searchParams.get('Static')).toBe('true');
+        expect(url.searchParams.has('StartTimeTicks')).toBe(false);
+        expect(url.searchParams.has('SubtitleStreamIndex')).toBe(false);
+        expect(url.searchParams.has('VideoCodec')).toBe(false);
+        expect(url.searchParams.has('AudioCodec')).toBe(false);
+        expect(url.searchParams.has('VideoBitrate')).toBe(false);
+        expect(prepared.inputOptions).toEqual([
+            '-ss',
+            '60.000',
+            '-reconnect_at_eof',
+            '0',
+        ]);
+        expect(prepared.audioStreamIndex).toBe(1);
+
+        const fetchMock = vi.fn(async () => new Response('', { status: 204 }));
+        vi.stubGlobal('fetch', fetchMock);
+        await prepared.stop();
+        expect(fetchMock).not.toHaveBeenCalled();
+        await provider.shutdown();
+    });
+
+    it('omits the seek and audio ordinal for the first audio stream at zero offset', async () => {
+        const provider = new JellyfinProvider({
+            baseUrl: BASE,
+            token: TOKEN,
+            clientIdentifier: 'device-1',
+            directPlay: true,
+        });
+        const prepared = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: null,
+            offsetSeconds: 0,
+            sessionId: 'session-direct-zero',
+        });
+
+        expect(prepared.inputOptions).toEqual(['-reconnect_at_eof', '0']);
+        expect(prepared.audioStreamIndex).toBeNull();
+        expect(new URL(prepared.url).pathname).toContain('/Videos/movie-1/stream');
+        await provider.shutdown();
+    });
+
+    it('falls back to HLS when subtitles are requested with directPlay enabled', async () => {
+        const provider = new JellyfinProvider({
+            baseUrl: BASE,
+            token: TOKEN,
+            clientIdentifier: 'device-1',
+            directPlay: true,
+        });
+        const prepared = await provider.preparePlayback({
+            item: detail(),
+            quality: '1080p-8',
+            subtitleStreamIndex: 2,
+            offsetSeconds: 60,
+            sessionId: 'session-subtitle',
+        });
+
+        const url = new URL(prepared.url);
+        expect(url.pathname).toContain('/Videos/movie-1/master.m3u8');
+        expect(url.searchParams.get('VideoCodec')).toBe('h264');
+        expect(url.searchParams.get('AudioCodec')).toBe('aac');
+        expect(url.searchParams.get('StartTimeTicks')).toBe('600000000');
+        expect(url.searchParams.get('SubtitleStreamIndex')).toBe('2');
+        expect(url.searchParams.get('SubtitleMethod')).toBe('Encode');
+        expect(prepared.inputOptions).toBeUndefined();
+        expect(prepared.audioStreamIndex).toBeUndefined();
+        await provider.shutdown();
+    });
 });
 
 describe('AuthProxy', () => {

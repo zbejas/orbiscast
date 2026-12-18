@@ -89,6 +89,10 @@ interface CurrentPlayback {
     detail: MediaItemDetail;
     sessionId: string;
     url: string;
+    /** FFmpeg input options belonging to the currently prepared source. */
+    inputOptions: string[];
+    /** Zero-based selected audio stream ordinal for direct-file playback. */
+    audioStreamIndex: number | null;
     positionSeconds: number;
     startedAt: number;
     subtitleStreamIndex: number | null;
@@ -120,6 +124,7 @@ export interface MediaSourceInput {
     emptyGraceSeconds?: number;
     defaultQuality?: MediaQuality;
     enabled?: boolean;
+    directPlay?: boolean;
 }
 
 export type MediaSourceUpdateInput = Partial<Omit<MediaSourceInput, 'kind'>> & {
@@ -275,6 +280,7 @@ export class MediaService implements MediaPlaybackProvider {
             emptyGraceSeconds: input.emptyGraceSeconds,
             defaultQuality: input.defaultQuality,
             enabled: input.enabled,
+            directPlay: input.directPlay,
         });
         await this.rebuildProvider(row.id);
         return this.connect(row.id);
@@ -300,6 +306,7 @@ export class MediaService implements MediaPlaybackProvider {
             emptyGraceSeconds: input.emptyGraceSeconds,
             defaultQuality: input.defaultQuality,
             enabled: input.enabled,
+            directPlay: input.directPlay,
         };
         if (
             input.kind === 'plex' ||
@@ -320,7 +327,8 @@ export class MediaService implements MediaPlaybackProvider {
         const connectionChanged =
             (input.kind !== undefined && input.kind !== existing.kind) ||
             (input.serverUrl !== undefined && input.serverUrl.trim() !== existing.baseUrl) ||
-            input.token !== undefined;
+            input.token !== undefined ||
+            (input.directPlay !== undefined && input.directPlay !== existing.directPlay);
         const row = updateMediaSource(this.db, id, patch);
         if (!row) {
             throw new Error('Media source not found');
@@ -827,7 +835,11 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return { ok: false, message: 'Playback changed before the subtitle switch.' };
             }
-            const replaced = await replaceMediaStreamingSource(prepared.url);
+            const replaced = await replaceMediaStreamingSource(
+                prepared.url,
+                prepared.inputOptions ?? [],
+                prepared.audioStreamIndex ?? null
+            );
             if (!replaced) {
                 await prepared.stop();
                 return { ok: false, message: 'The media stream is not active.' };
@@ -844,6 +856,8 @@ export class MediaService implements MediaPlaybackProvider {
 
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
+            current.audioStreamIndex = prepared.audioStreamIndex ?? null;
             current.stopSession = prepared.stop;
             current.subtitleStreamIndex = subtitleStreamIndex;
             current.positionSeconds = position;
@@ -1374,7 +1388,11 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return { ok: false, message: 'Playback changed before the seek.' };
             }
-            const replaced = await replaceMediaStreamingSource(prepared.url);
+            const replaced = await replaceMediaStreamingSource(
+                prepared.url,
+                prepared.inputOptions ?? [],
+                prepared.audioStreamIndex ?? null
+            );
             if (!replaced) {
                 await prepared.stop();
                 return { ok: false, message: 'The media stream is not active.' };
@@ -1387,6 +1405,8 @@ export class MediaService implements MediaPlaybackProvider {
 
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
+            current.audioStreamIndex = prepared.audioStreamIndex ?? null;
             current.stopSession = prepared.stop;
             current.positionSeconds = target;
             current.startedAt = Date.now();
@@ -1523,7 +1543,11 @@ export class MediaService implements MediaPlaybackProvider {
                 await prepared.stop();
                 return true;
             }
-            const replaced = await replaceMediaStreamingSource(prepared.url);
+            const replaced = await replaceMediaStreamingSource(
+                prepared.url,
+                prepared.inputOptions ?? [],
+                prepared.audioStreamIndex ?? null
+            );
             if (!replaced) {
                 await prepared.stop();
                 logger.debug('Media stream is not active; skipping stall recovery');
@@ -1537,6 +1561,8 @@ export class MediaService implements MediaPlaybackProvider {
 
             current.sessionId = sessionId;
             current.url = prepared.url;
+            current.inputOptions = prepared.inputOptions ?? [];
+            current.audioStreamIndex = prepared.audioStreamIndex ?? null;
             current.stopSession = prepared.stop;
             current.positionSeconds = position;
             current.startedAt = Date.now();
@@ -1575,6 +1601,8 @@ export class MediaService implements MediaPlaybackProvider {
         if (!current) return;
 
         const options = {
+            inputOptions: current.inputOptions,
+            audioStreamIndex: current.audioStreamIndex,
             maxHeight: discordHeightForQuality(current.quality),
             onStall: (info?: { stalledMs?: number }) =>
                 this.recoverStalledPlayback(current, info?.stalledMs ?? 0),
@@ -1774,6 +1802,8 @@ export class MediaService implements MediaPlaybackProvider {
             detail,
             sessionId,
             url: prepared.url,
+            inputOptions: prepared.inputOptions ?? [],
+            audioStreamIndex: prepared.audioStreamIndex ?? null,
             positionSeconds: offsetSeconds,
             startedAt: Date.now(),
             subtitleStreamIndex,
@@ -2003,6 +2033,7 @@ export class MediaService implements MediaPlaybackProvider {
             emptyGraceSeconds: source.emptyGraceSeconds,
             defaultQuality: source.defaultQuality as MediaQuality,
             enabled: source.enabled,
+            directPlay: source.directPlay,
             connected: state?.connected ?? false,
             error: state
                 ? state.error

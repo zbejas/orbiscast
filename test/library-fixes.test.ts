@@ -138,6 +138,29 @@ describe('discord-video-stream fixes', () => {
         ).not.toThrow();
     });
 
+    it('clamps library reconnect options and keeps reconnect-at-EOF disabled for direct files', async () => {
+        await applyLibraryFixes();
+        const { FFmpegCommand } = requireFromProject('fluent-ffmpeg-simplified') as any;
+        const command = new FFmpegCommand();
+        command.input('http://example.test/direct.mkv');
+        command.inputOptions(['-reconnect_at_eof', '0']);
+        command.inputOptions([
+            '-reconnect 1',
+            '-reconnect_at_eof 1',
+            '-reconnect_delay_max 4294',
+        ]);
+        expect(command._inputs[0].extraOpts).toEqual([
+            '-reconnect_at_eof',
+            '0',
+            '-reconnect',
+            '1',
+            '-reconnect_at_eof',
+            '0',
+            '-reconnect_delay_max',
+            '5',
+        ]);
+    });
+
     it('is safe to apply more than once', async () => {
         await applyLibraryFixes();
         expect(lib.WebRtcConnWrapper.prototype.sendVideoFrame.__orbiscastGuarded).toBe(true);

@@ -10,6 +10,7 @@ import { buildStopSessionUrl, buildTranscodeDecisionUrl, buildTranscodeUrl } fro
 import type { MediaSourceKind } from '../../../shared/types';
 import { AuthProxy } from '../auth-proxy';
 import { selectAudioStream } from '../audio-selection';
+import { directPlayAudioStreamIndex, directPlayInputOptions } from '../direct-play';
 import type {
     MediaItem,
     MediaItemDetail,
@@ -27,6 +28,7 @@ export interface PlexProviderOptions {
     baseUrl: string;
     token: string;
     clientIdentifier: string;
+    directPlay?: boolean;
 }
 
 /**
@@ -119,6 +121,22 @@ export class PlexProvider implements MediaProvider {
             input.subtitleStreamIndex
         );
         const audioSelection = selectAudioStream(input.item.streams);
+        const subtitlesOff =
+            input.subtitleStreamIndex === null || input.subtitleStreamIndex === undefined;
+        if (this.options.directPlay === true && subtitlesOff) {
+            const directUrl = plexDirectPlayUrl(proxyBase, input.item.partKey);
+            if (directUrl) {
+                return {
+                    url: directUrl,
+                    inputOptions: directPlayInputOptions(input.offsetSeconds),
+                    audioStreamIndex: directPlayAudioStreamIndex(
+                        input.item.streams,
+                        audioSelection
+                    ),
+                    stop: async () => {},
+                };
+            }
+        }
         const audioStreamId =
             audioSelection && audioSelection.streamId > 0 ? audioSelection.streamId : null;
         await this.selectStreams(input.item.partId, subtitleStreamId);
@@ -264,6 +282,7 @@ export class PlexProvider implements MediaProvider {
             ...this.toItem(detail, detail.libraryKey),
             mediaSourceId: detail.media[0] ? String(detail.media[0].id) : null,
             partId: primaryPart ? String(primaryPart.id) : null,
+            partKey: primaryPart?.key ?? null,
             showItemId: detail.showRatingKey,
             seasonItemId: detail.seasonRatingKey,
             intro:
@@ -286,6 +305,25 @@ export class PlexProvider implements MediaProvider {
             forced: stream.forced,
             burnable: stream.type === 'subtitle' && isBurnablePlexSubtitle(stream),
         };
+    }
+}
+
+function plexDirectPlayUrl(
+    proxyBase: string,
+    partKey: string | null | undefined
+): string | null {
+    if (!partKey || !partKey.startsWith('/') || partKey.startsWith('//')) {
+        return null;
+    }
+    try {
+        const base = new URL(proxyBase);
+        const url = new URL(partKey, base);
+        if (url.origin !== base.origin) {
+            return null;
+        }
+        return url.toString();
+    } catch {
+        return null;
     }
 }
 

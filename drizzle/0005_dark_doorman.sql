@@ -1,0 +1,1 @@
+ALTER TABLE `media_sources` ADD `direct_play` integer DEFAULT false NOT NULL;

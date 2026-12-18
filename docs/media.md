@@ -15,6 +15,7 @@ Older databases stored one Plex server in the `settings` table. On first boot, `
 | `src/modules/media/providers/plex.ts` | Plex adapter |
 | `src/modules/media/providers/jellyfin.ts` | Jellyfin adapter |
 | `src/modules/media/providers/emby.ts` | Emby adapter |
+| `src/modules/media/direct-play.ts` | Direct-play eligibility helpers, seek options, and audio ordinal mapping |
 | `src/modules/media/audio-selection.ts` | English-first audio stream selection |
 | `src/modules/media/auth-proxy.ts` | Loopback proxy that injects provider credentials and logs redacted error snippets |
 | `src/modules/media/quality.ts` | Shared quality presets |
@@ -47,8 +48,21 @@ A media source row stores:
 - Idle and empty-channel timers
 - A default quality preset
 - An enabled flag
+- A direct play flag (off by default)
 
 Libraries start disabled. The operator enables the ones to browse. Deleting a source cascades its libraries, queue entries, and saved playback history.
+
+### Direct play
+
+Each source has a `Direct play` switch on `/media/sources`. When enabled, OrbisCast fetches the original media file from the provider through `AuthProxy` and lets its own FFmpeg pipeline transcode it into the Discord NUT stream. When disabled, playback uses the provider transcode or HLS URL as before.
+
+- Plex uses the primary part's `key` path (`/library/parts/{id}/{updatedAt}/{file}`) with Plex headers injected by the proxy. No `selectStreams` PUT or transcode decision request is made.
+- Jellyfin and Emby use `/Videos/{itemId}/stream` with `MediaSourceId`, `PlaySessionId`, `DeviceId`, and `Static=true`; quality, codec, and `StartTimeTicks` query parameters are omitted.
+- Direct play falls back to the normal provider transcode when a subtitle stream is requested. Provider-side subtitle burn-in needs the provider encoder; OrbisCast does not burn subtitles from direct files.
+- Seek and resume use FFmpeg input `-ss` options because raw direct URLs have no offset parameter. Direct inputs also request `-reconnect_at_eof 0`; the FFmpeg library patch keeps the streaming library's appended reconnect-at-EOF flag disabled so finite files end normally.
+- The selected non-default audio stream is mapped by its zero-based audio ordinal, replacing the streaming library's default first-audio mapping.
+- Direct static playback creates no provider transcode session, so its stop callback is a no-op. Provider transcode fallback keeps its existing stop-session cleanup.
+- `MediaService` threads prepared `inputOptions` and `audioStreamIndex` through start, seek, subtitle swaps, and stall recovery into `PersistentStream`.
 
 The WebUI shows sources as tabs with the source kind beside the name. The first tab is active by default. Dragging a tab, using the arrow buttons, or pressing Alt plus Left or Right Arrow on a focused tab saves the new order in `settings.ui.mediaSourceOrder`.
 
@@ -89,7 +103,7 @@ Plex stream language normalization checks `language`, then `languageCode`, then 
 | Item detail | `/Users/{userId}/Items/{itemId}` with `MediaSources` and `MediaStreams` |
 | Thumbnail | `/Items/{itemId}/Images/Primary?maxWidth=&maxHeight=` |
 
-Jellyfin playback uses `/Videos/{itemId}/master.m3u8` with H.264 and AAC forced, a device id, a play session id, the chosen quality, and the selected audio index. Seeking adds `StartTimeTicks`. The server returns a master manifest and a relative segment manifest.
+Jellyfin playback uses `/Videos/{itemId}/master.m3u8` with H.264 and AAC forced, a device id, a play session id, the chosen quality, and the selected audio index. Seeking adds `StartTimeTicks`. With direct play enabled and no subtitles, it uses the static `/Videos/{itemId}/stream` endpoint instead. The server returns a master manifest and a relative segment manifest for the transcode path.
 
 Jellyfin rejects `StartTimeTicks` on segment requests. The proxy strips that parameter from every non-manifest request, so a seek starts at the requested offset and the segments still load.
 
@@ -114,7 +128,7 @@ Requests send the API key in both `X-Emby-Token` and `Authorization: MediaBrowse
 
 Emby playback uses the loopback proxy with `/emby/Videos/{itemId}/master.m3u8`. The provider passes `MediaSourceId`, `PlaySessionId`, `DeviceId`, `VideoCodec=h264`, `AudioCodec=aac`, bitrate and max width and height, audio channels, `SegmentContainer=ts`, `MinSegments=1`, `BreakOnNonKeyFrames=True`, optional subtitle parameters, the selected `AudioStreamIndex`, and `StartTimeTicks` for seeks. Stopping playback calls `DELETE /emby/Videos/ActiveEncodings?deviceId=&playSessionId=` best effort.
 
-Emby streaming uses the same `AuthProxy` as Jellyfin and strips `StartTimeTicks` from non-manifest segment requests. Emby items have no Plex intro marker; `intro` is null.
+With direct play enabled and no subtitles, Emby uses the static `/Videos/{itemId}/stream` endpoint through the same proxy. Emby streaming uses the same `AuthProxy` as Jellyfin and strips `StartTimeTicks` from non-manifest segment requests. Emby items have no Plex intro marker; `intro` is null.
 
 ## Queue
 

@@ -103,6 +103,7 @@ export interface MediaSourceInput {
     emptyGraceSeconds?: number;
     defaultQuality?: MediaQuality;
     enabled?: boolean;
+    directPlay?: boolean;
 }
 
 export type MediaSourceRecord = typeof mediaSources.$inferSelect;
@@ -1024,6 +1025,7 @@ export function createMediaSource(db: Db, input: MediaSourceInput): MediaSourceR
             emptyGraceSeconds: input.emptyGraceSeconds ?? 30,
             defaultQuality: input.defaultQuality ?? '1080p-8',
             enabled: input.enabled ?? true,
+            directPlay: input.directPlay ?? false,
             createdAt: now,
             updatedAt: now,
         })

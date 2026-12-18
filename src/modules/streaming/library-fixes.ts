@@ -2,7 +2,11 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getLogger } from '../../utils/logger';
-import { clampReconnectDelayOptions } from './ffmpeg';
+import {
+    clampReconnectDelayOptions,
+    hasReconnectAtEofDisabled,
+    overrideReconnectAtEofOptions,
+} from './ffmpeg';
 
 const logger = getLogger();
 
@@ -176,11 +180,18 @@ function patchFfmpegInputOptions(module: Record<string, any>): void {
             return;
         }
         const original = proto.inputOptions as (...args: unknown[]) => unknown;
-        const patched = function (this: unknown, ...args: unknown[]) {
+        const patched = function (this: any, ...args: unknown[]) {
             const flat = args
                 .flat(Infinity)
                 .filter((value): value is string => typeof value === 'string');
-            const rewritten = clampReconnectDelayOptions(flat);
+            const disableReconnectAtEof =
+                Boolean(this?.__orbiscastDisableReconnectAtEof) ||
+                hasReconnectAtEofDisabled(flat);
+            if (disableReconnectAtEof && this) {
+                this.__orbiscastDisableReconnectAtEof = true;
+            }
+            let rewritten = clampReconnectDelayOptions(flat);
+            rewritten = overrideReconnectAtEofOptions(rewritten, disableReconnectAtEof);
             return original.apply(this, rewritten);
         };
         (patched as { __orbiscastReconnectPatched?: boolean })
