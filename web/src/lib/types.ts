@@ -103,6 +103,7 @@ export interface SaveMediaSourceInput {
     emptyGraceSeconds: number;
     defaultQuality: MediaQuality;
     enabled: boolean;
+    directPlay: boolean;
 }
 
 export interface DiscordTokensInput {

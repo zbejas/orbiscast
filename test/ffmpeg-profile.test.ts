@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { FFMPEG_PROFILES } from '../src/shared/types';
 import {
+    buildAudioStreamMapOptions,
     clampReconnectDelayOptions,
     FFMPEG_PROFILE_PRESETS,
     filterFfmpegOptionsForUrl,
     getFfmpegProfileOptions,
+    hasReconnectAtEofDisabled,
     LOW_LATENCY_INPUT_OPTIONS,
+    overrideReconnectAtEofOptions,
     resolveFfmpegProfileOptions,
 } from '../src/modules/streaming/ffmpeg';
 
@@ -107,6 +110,32 @@ describe('FFmpeg profile presets', () => {
         expect(clampReconnectDelayOptions(['-reconnect_delay_max 4294', '-reconnect 1'])).toEqual([
             '-reconnect_delay_max 5',
             '-reconnect 1',
+        ]);
+    });
+
+    it('detects and overrides reconnect-at-EOF for direct files', () => {
+        expect(hasReconnectAtEofDisabled(['-reconnect_at_eof', '0'])).toBe(true);
+        expect(hasReconnectAtEofDisabled(['-reconnect_at_eof 0'])).toBe(true);
+        expect(hasReconnectAtEofDisabled(['-reconnect_at_eof 1'])).toBe(false);
+        expect(
+            overrideReconnectAtEofOptions(
+                ['-reconnect_at_eof', '1', '-reconnect_at_eof 1', '-reconnect 1'],
+                true
+            )
+        ).toEqual(['-reconnect_at_eof', '0', '-reconnect_at_eof 0', '-reconnect 1']);
+        expect(overrideReconnectAtEofOptions(['-reconnect_at_eof 1'], false)).toEqual([
+            '-reconnect_at_eof 1',
+        ]);
+    });
+
+    it('maps a non-default audio ordinal and removes the default audio mapping', () => {
+        expect(buildAudioStreamMapOptions(0)).toEqual([]);
+        expect(buildAudioStreamMapOptions(null)).toEqual([]);
+        expect(buildAudioStreamMapOptions(2)).toEqual([
+            '-map',
+            '0:a:2?',
+            '-map',
+            '-0:a:0?',
         ]);
     });
 

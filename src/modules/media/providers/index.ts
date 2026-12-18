@@ -18,6 +18,7 @@ export function createMediaProvider(source: MediaSourceRecord, token: string): M
             token,
             clientIdentifier: source.clientIdentifier,
             userId: source.userId,
+            directPlay: source.directPlay,
         });
     }
     if (source.kind === 'emby') {
@@ -26,11 +27,13 @@ export function createMediaProvider(source: MediaSourceRecord, token: string): M
             token,
             clientIdentifier: source.clientIdentifier,
             userId: source.userId,
+            directPlay: source.directPlay,
         });
     }
     return new PlexProvider({
         baseUrl: source.baseUrl,
         token,
         clientIdentifier: source.clientIdentifier,
+        directPlay: source.directPlay,
     });
 }

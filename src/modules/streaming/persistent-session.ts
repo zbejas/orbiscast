@@ -2,7 +2,12 @@ import type { Readable } from 'node:stream';
 import { Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
 import { AudioStream, VideoStream } from './media-stream';
 import { demuxStream, type DemuxedMedia } from './demux-stream';
-import { appendFfmpegLine, KEYFRAME_OPTIONS, OUTPUT_FLUSH_OPTIONS } from './ffmpeg';
+import {
+    appendFfmpegLine,
+    buildAudioStreamMapOptions,
+    KEYFRAME_OPTIONS,
+    OUTPUT_FLUSH_OPTIONS,
+} from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -38,6 +43,8 @@ export interface PersistentStreamOptions {
     scaleFilter?: string;
     /** Additional generic output/mux options from the FFmpeg profile. */
     outputOptions?: string[];
+    /** Zero-based selected audio stream ordinal for direct-file playback. */
+    audioStreamIndex?: number | null;
     /** A/V pacing offset in ms. Positive delays audio; clamped to -5000..5000. */
     avSyncMs?: number;
     /** Watchdog timeout for media-only stall detection. Defaults to 30000ms. */
@@ -142,7 +149,11 @@ export class PersistentStream {
     /**
      * Replaces the current source while keeping the same Discord stream.
      */
-    async replace(url: string): Promise<void> {
+    async replace(
+        url: string,
+        inputOptions?: string[],
+        audioStreamIndex?: number | null
+    ): Promise<void> {
         if (!this.active) {
             throw new Error('Media stream is not active');
         }
@@ -151,6 +162,12 @@ export class PersistentStream {
                 throw new Error('Media stream is not active');
             }
             this.swapping = true;
+            if (inputOptions !== undefined) {
+                this.options.inputOptions = [...inputOptions];
+            }
+            if (audioStreamIndex !== undefined) {
+                this.options.audioStreamIndex = audioStreamIndex;
+            }
             logger.info('Replacing media source and keeping the Discord stream open');
             try {
                 this.resetStallWatchdog();
@@ -261,6 +278,7 @@ export class PersistentStream {
                         ? ['-vf', this.options.scaleFilter]
                         : []),
                     ...(this.options.outputOptions ?? []),
+                    ...buildAudioStreamMapOptions(this.options.audioStreamIndex),
                     ...OUTPUT_FLUSH_OPTIONS,
                     ...KEYFRAME_OPTIONS,
                 ],

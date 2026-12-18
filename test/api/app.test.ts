@@ -921,6 +921,42 @@ describe('API', () => {
         expect(settings.getUi().mediaSourceOrder).toEqual([zulu.id, alpha.id]);
     });
 
+    it('accepts directPlay when creating and updating a media source', async () => {
+        const connectSpy = vi.spyOn(media, 'connect').mockImplementation(async id => {
+            const source = media.getSource(id);
+            if (!source) {
+                throw new Error('Media source not found');
+            }
+            return source;
+        });
+
+        try {
+            const created = await request(app)
+                .post('/api/media/sources')
+                .send({
+                    kind: 'plex',
+                    name: 'Plex',
+                    serverUrl: 'http://plex.test:32400',
+                    token: 'test-token',
+                    channelName: 'Plex',
+                    directPlay: true,
+                })
+                .expect(201);
+            expect(created.body.directPlay).toBe(true);
+
+            const updated = await request(app)
+                .patch(`/api/media/sources/${created.body.id}`)
+                .send({ directPlay: false })
+                .expect(200);
+            expect(updated.body.directPlay).toBe(false);
+
+            const reloaded = await request(app).get('/api/media/sources').expect(200);
+            expect(reloaded.body[0]).toMatchObject({ directPlay: false });
+        } finally {
+            connectSpy.mockRestore();
+        }
+    });
+
     it('validates media source input and lists no channels before a source exists', async () => {
         await request(app)
             .post('/api/media/sources')

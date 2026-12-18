@@ -27,6 +27,8 @@ test('opens the media source form on mobile', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'Add media source' })).toBeVisible();
     await expect(page.getByLabel('Server type')).toHaveValue('plex');
     await expect(page.getByLabel('Server URL')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Direct play' })).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Direct play' })).not.toBeChecked();
 });
 
 test('navigates to channels and shows the empty state', async ({ page }) => {

@@ -152,6 +152,7 @@ export const mediaSources = sqliteTable(
             .notNull()
             .default('1080p-8'),
         enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+        directPlay: integer('direct_play', { mode: 'boolean' }).notNull().default(false),
         createdAt: integer('created_at').notNull(),
         updatedAt: integer('updated_at').notNull(),
     },

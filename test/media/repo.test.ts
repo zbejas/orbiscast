@@ -27,6 +27,7 @@ import {
     setMediaHistoryProgress,
     setMediaLibraryEnabled,
     setMediaQueueStatus,
+    updateMediaSource,
     upsertMediaHistory,
 } from '../../src/modules/database/repo';
 
@@ -76,6 +77,23 @@ describe('media repository', () => {
             { key: 'shows', title: 'TV Shows', type: 'show' },
         ]);
         expect(listMediaLibraries(connection.db, source.id).find(library => library.key === 'movies')?.enabled).toBe(true);
+    });
+
+    it('defaults directPlay to false and persists updates', () => {
+        const source = createMediaSource(connection.db, {
+            kind: 'plex',
+            name: 'Plex',
+            baseUrl: 'http://plex.test:32400',
+            tokenEncrypted: 'ciphertext',
+            clientIdentifier: 'client',
+            channelName: 'Plex',
+        });
+
+        expect(source.directPlay).toBe(false);
+
+        const updated = updateMediaSource(connection.db, source.id, { directPlay: true });
+        expect(updated?.directPlay).toBe(true);
+        expect(listMediaSources(connection.db)[0]?.directPlay).toBe(true);
     });
 
     it('keeps one global queue and cascades entries with the source', () => {

@@ -40,7 +40,7 @@ PRAGMA synchronous = NORMAL;
 | `iptv_group_visibility` | Saved visibility default per source and group title for IPTV channels |
 | `programmes` | EPG rows keyed by source and XMLTV channel id, including category, icon, and image |
 | `discord_guild_settings` | Per-guild role allowlist, enabled flag, and `voice_routes` JSON map |
-| `media_sources` | Plex, Jellyfin, and Emby servers, encrypted tokens, timers, channel names, and the Jellyfin or Emby user id and name |
+| `media_sources` | Plex, Jellyfin, and Emby servers, encrypted tokens, timers, channel names, the Jellyfin or Emby user id and name, and the per-source direct play flag |
 | `media_libraries` | Discovered libraries per source and their enabled flag |
 | `media_queue_items` | Persisted global queue, with a source id on every item |
 | `media_history` | Saved playback position and last-played metadata per media item |

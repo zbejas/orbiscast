@@ -634,6 +634,8 @@ export async function startMediaStreaming(
         onStall?: (info: { stalledMs: number }) => void | boolean | Promise<void | boolean>;
         /** Timeout in milliseconds for `onStall`. Defaults to 30000. */
         stallTimeoutMs?: number;
+        /** Zero-based selected audio stream ordinal for direct-file playback. */
+        audioStreamIndex?: number | null;
     } = {}
 ): Promise<StreamResult> {
     if (!streamer.client.isReady()) {
@@ -674,6 +676,7 @@ export async function startMediaStreaming(
             headers: options.headers ?? {},
             maxHeight: options.maxHeight,
             scaleFilter: options.maxHeight ? buildScaleFilter(options.maxHeight) : undefined,
+            audioStreamIndex: options.audioStreamIndex,
             avSyncMs: getAvSyncOffsetMs(process.env),
             onStall: options.onStall,
             stallTimeoutMs: options.stallTimeoutMs,
@@ -696,14 +699,20 @@ export async function startMediaStreaming(
 /**
  * Replaces the media source while keeping the current Discord stream alive.
  *
- * @param url - New provider transcode URL
+ * @param url - New provider stream URL
+ * @param inputOptions - FFmpeg input options for the replacement source
+ * @param audioStreamIndex - Zero-based selected audio stream ordinal, or null
  * @returns True when the source was replaced
  */
-export async function replaceMediaStreamingSource(url: string): Promise<boolean> {
+export async function replaceMediaStreamingSource(
+    url: string,
+    inputOptions?: string[],
+    audioStreamIndex?: number | null
+): Promise<boolean> {
     if (!persistentStream?.active) {
         return false;
     }
-    await persistentStream.replace(url);
+    await persistentStream.replace(url, inputOptions, audioStreamIndex);
     signalStreamPaused(false);
     return true;
 }

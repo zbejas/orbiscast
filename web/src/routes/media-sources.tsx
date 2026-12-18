@@ -115,6 +115,7 @@ interface SourceFormState {
     emptyGraceSeconds: string;
     defaultQuality: MediaQuality;
     enabled: boolean;
+    directPlay: boolean;
 }
 
 type SourceFormErrors = Partial<Record<keyof SourceFormState, string>>;
@@ -130,6 +131,7 @@ function emptySourceForm(kind: MediaSourceKind): SourceFormState {
         emptyGraceSeconds: '30',
         defaultQuality: '1080p-8',
         enabled: true,
+        directPlay: false,
     };
 }
 
@@ -144,6 +146,7 @@ function sourceForm(source: MediaSourceDto): SourceFormState {
         emptyGraceSeconds: String(source.emptyGraceSeconds),
         defaultQuality: source.defaultQuality,
         enabled: source.enabled,
+        directPlay: source.directPlay,
     };
 }
 
@@ -332,6 +335,7 @@ function SourceForm({
             emptyGraceSeconds: Number(form.emptyGraceSeconds),
             defaultQuality: form.defaultQuality,
             enabled: form.enabled,
+            directPlay: form.directPlay,
             ...(form.token.trim() ? { token: form.token.trim() } : {}),
         };
         const options = {
@@ -588,12 +592,18 @@ function SourceForm({
                             required
                         />
                     </Field>
-                    <div className="flex items-end pb-1 sm:col-span-2">
+                    <div className="grid gap-4 pb-1 sm:col-span-2 sm:grid-cols-2">
                         <Switch
                             checked={form.enabled}
                             onChange={(event) => set('enabled', event.target.checked)}
                             label="Enabled"
                             description="Show this source in Discord and the media browser."
+                        />
+                        <Switch
+                            checked={form.directPlay}
+                            onChange={(event) => set('directPlay', event.target.checked)}
+                            label="Direct play"
+                            description="Fetch the original media file and transcode it in OrbisCast. Subtitles still use server transcoding."
                         />
                     </div>
                 </div>
@@ -698,6 +708,9 @@ function SourceCard({
                             {source.enabledLibraryCount}/{source.libraryCount} libraries
                         </span>
                         <span className="rounded-full bg-raised/50 px-2.5 py-1">{qualityLabel(source.defaultQuality)}</span>
+                        {source.directPlay ? (
+                            <span className="rounded-full bg-raised/50 px-2.5 py-1">Direct play</span>
+                        ) : null}
                     </div>
                     {source.error ? (
                         <p className="mt-2 text-xs leading-relaxed text-danger">{source.error}</p>

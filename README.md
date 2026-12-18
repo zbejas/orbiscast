@@ -129,7 +129,8 @@ Behavior details:
 - One self-bot means one stream. Starting a new real playback while IPTV or media is active is rejected. Stop the current stream first.
 - The placeholder is an idle state, not a stream. Starting real playback replaces it.
 - The placeholder leaves after the configured idle timeout (default 5 minutes), or after the configured grace period when the voice channel is empty (default 30 seconds).
-- Plex, Jellyfin, and Emby transcode on the server. Quality presets are 720p 4 Mbps, 1080p 8 Mbps (default), 1080p 12 Mbps, and 4K 20 Mbps. The quality is chosen per play in the WebUI.
+- Plex, Jellyfin, and Emby transcode on the server by default. Quality presets are 720p 4 Mbps, 1080p 8 Mbps (default), 1080p 12 Mbps, and 4K 20 Mbps. The quality is chosen per play in the WebUI.
+- Each media source has a Direct play switch on the Media sources page. When enabled, OrbisCast downloads the original file through its header proxy and transcodes it for Discord itself. Subtitles still use the provider transcode path because burn-in needs the provider encoder.
 - Subtitles are burned in. Auto picks the default track, then a forced track, then the first track the server can burn. You can switch the track from the queue panel or Dashboard while playback continues. Image subtitle tracks work when the server supports them. A Subtitles master switch in the queue panel turns subtitle selection and burn-in off globally when disabled.
 - Audio automatically prefers a default English track, then any English track, then the default audio track, then the first track.
 - Pause shows Discord's paused state and suspends the encoder. Resume continues the same stream. Seek replaces the provider transcode at the chosen offset without recreating the Discord stream.
@@ -189,7 +190,7 @@ Pull the new image or code, keep the `data/` volume, and restart. Database migra
 | A media item fails with a 400 | The Plex, Jellyfin, or Emby server rejected the transcode. Check that server transcoding is enabled, the file is readable, and the chosen subtitle track is burnable. Try another quality or turn subtitles off. Look for the redacted upstream error snippet in the logs. |
 | Metadata works but playback fails | Provider transcoding can fail on unsupported files or under load. Check the Plex, Jellyfin, or Emby logs and try a lower quality. |
 | Hardware encoding is not used | With `auto`, software is preferred. Set `ORBISCAST_VIDEO_ENCODER=nvenc` or `vaapi` to probe hardware, and check the fallback warning in the logs. |
-| Media picture freezes while audio continues | OrbisCast tries to rebuild the media source at the current position up to two times. If it still stalls, check the provider server or try another quality or profile. |
+| Media picture freezes while audio continues | OrbisCast tries to rebuild the media source at the current position up to two times. If it still stalls, toggle Direct play on the source or try another quality or profile. Direct play falls back to provider transcoding while subtitles are selected. |
 | Guide times or day boundaries are wrong | Set the timezone in Settings. Guide days and times use that timezone. |
 | No channels in Discord | Channels are hidden by default. Open Channels and select the ones you want, or use group visibility. |
 | Source refresh fails | Check the source URL and credentials. The last good channels and guide stay available. |

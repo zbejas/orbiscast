@@ -154,6 +154,7 @@ const mediaSourceSchema = z
         emptyGraceSeconds: z.number().int().min(0).max(600).optional(),
         defaultQuality: mediaQualitySchema.optional(),
         enabled: z.boolean().optional(),
+        directPlay: z.boolean().optional(),
     })
     .strict();
 

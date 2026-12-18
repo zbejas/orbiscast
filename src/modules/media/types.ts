@@ -52,6 +52,8 @@ export interface MediaItemDetail extends MediaItem {
     mediaSourceId: string | null;
     /** Provider media part id used for stream selection, when the provider exposes one. */
     partId: string | null;
+    /** Provider part key used for direct play, when the provider exposes one. */
+    partKey?: string | null;
     /** Show that owns this episode, used for navigation and next-up. */
     showItemId: string | null;
     /** Season that owns this episode, used for next-up. */
@@ -81,6 +83,10 @@ export interface PreparePlaybackInput {
 /** A stream URL and the cleanup for its server-side session. */
 export interface PreparedPlayback {
     url: string;
+    /** FFmpeg input options for direct files, such as an accurate seek. */
+    inputOptions?: string[];
+    /** Zero-based audio stream ordinal when it is not the first audio stream. */
+    audioStreamIndex?: number | null;
     stop: () => Promise<void>;
 }
 

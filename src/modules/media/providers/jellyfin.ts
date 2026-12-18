@@ -7,6 +7,7 @@ import {
 import type { JellyfinRawItem } from '../../jellyfin/types';
 import { AuthProxy } from '../auth-proxy';
 import { selectAudioStream } from '../audio-selection';
+import { directPlayAudioStreamIndex, directPlayInputOptions } from '../direct-play';
 import { MEDIA_QUALITY_PRESETS } from '../quality';
 import type {
     MediaItem,
@@ -23,6 +24,7 @@ export interface JellyfinProviderOptions {
     token: string;
     clientIdentifier: string;
     userId?: string | null;
+    directPlay?: boolean;
 }
 
 /**
@@ -107,6 +109,35 @@ export class JellyfinProvider implements MediaProvider {
     async preparePlayback(input: PreparePlaybackInput): Promise<PreparedPlayback> {
         const quality = MEDIA_QUALITY_PRESETS[input.quality];
         const proxyBase = await this.ensureProxy();
+        const audioSelection = selectAudioStream(input.item.streams);
+        const subtitlesOff =
+            input.subtitleStreamIndex === null || input.subtitleStreamIndex === undefined;
+        if (this.options.directPlay === true && subtitlesOff) {
+            try {
+                const directUrl = new URL(
+                    `Videos/${encodeURIComponent(input.item.itemId)}/stream`,
+                    proxyBase.endsWith('/') ? proxyBase : `${proxyBase}/`
+                );
+                directUrl.searchParams.set(
+                    'MediaSourceId',
+                    input.item.mediaSourceId ?? input.item.itemId
+                );
+                directUrl.searchParams.set('PlaySessionId', input.sessionId);
+                directUrl.searchParams.set('DeviceId', this.options.clientIdentifier);
+                directUrl.searchParams.set('Static', 'true');
+                return {
+                    url: directUrl.toString(),
+                    inputOptions: directPlayInputOptions(input.offsetSeconds),
+                    audioStreamIndex: directPlayAudioStreamIndex(
+                        input.item.streams,
+                        audioSelection
+                    ),
+                    stop: async () => {},
+                };
+            } catch {
+                // Fall back to the HLS transcode path when a direct URL cannot be built.
+            }
+        }
         const url = new URL(
             `Videos/${encodeURIComponent(input.item.itemId)}/master.m3u8`,
             proxyBase.endsWith('/') ? proxyBase : `${proxyBase}/`
@@ -129,7 +160,6 @@ export class JellyfinProvider implements MediaProvider {
             params.set('SubtitleStreamIndex', String(input.subtitleStreamIndex));
             params.set('SubtitleMethod', 'Encode');
         }
-        const audioSelection = selectAudioStream(input.item.streams);
         if (audioSelection?.streamIndex !== null && audioSelection?.streamIndex !== undefined) {
             params.set('AudioStreamIndex', String(audioSelection.streamIndex));
         }

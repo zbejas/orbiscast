@@ -171,7 +171,7 @@ Each guild stores a JSON map from route category key to Discord voice channel id
 | `GET /api/media/sources` | List configured sources with connection state |
 | `POST /api/media/sources/order` | Save the WebUI source tab order |
 | `POST /api/media/sources` | Add a Plex, Jellyfin, or Emby source and validate it |
-| `PATCH /api/media/sources/:id` | Update connection, timers, or channel settings |
+| `PATCH /api/media/sources/:id` | Update connection, timers, channel settings, or direct play |
 | `DELETE /api/media/sources/:id` | Remove a source, its libraries, and queue entries |
 | `POST /api/media/sources/:id/validate` | Re-test the saved connection |
 | `GET /api/media/sources/:id/libraries` | List libraries |
@@ -206,7 +206,7 @@ The old `/api/plex/*` and `/api/queue` aliases were removed. The WebUI uses the 
 - The Guide programme dialog lets the operator pick a guild and a voice channel, shows up to three recent manual channels, and offers Automatic routing when that guild has configured voice routes. Starting a manual channel saves it to recent channels.
 - The Discord page shows per-guild Voice routing selects for every shared route category, saving automatically through `PUT /api/discord/guilds/:id/voice-routes`. It also shows a Stream announcements card with an enable switch and Discord channel id field.
 - Confirmation dialogs use native `<dialog>` with `showModal()`. There is no manual focus trap and no `role="dialog"`.
-- Media source add, edit, library toggles, and removal are inline on `/media/sources`, not dialogs. The playback voice prompt and destructive playback confirmations still use dialogs. The source form supports Plex, Jellyfin, and Emby, with kind-specific labels and an Emby hint that `/emby` is added automatically.
+- Media source add, edit, library toggles, and removal are inline on `/media/sources`, not dialogs. The playback voice prompt and destructive playback confirmations still use dialogs. The source form supports Plex, Jellyfin, and Emby, with kind-specific labels, an Emby hint that `/emby` is added automatically, and a per-source Direct play switch that fetches original media for OrbisCast to transcode (subtitles fall back to provider transcoding).
 - Toasts use `popover="manual"` and dismiss themselves after 6 seconds (10 seconds for errors). The dismiss button removes one immediately. Do not add hover-pause: toasts often appear under the pointer after a bottom-right action, which would keep them on screen. Inline errors are used for forms.
 - The queue is closed by default. Below 1280px it opens as a native right sheet with focus containment, Escape dismissal, and focus return to the Queue button. At 1280px and wider it is a sticky column beside the library. `/media?queue=open` opens the queue panel and the Media page syncs the `queue` query parameter as the panel opens and closes.
 - The queue uses move up and move down buttons for keyboard access; drag is an enhancement. Clear removes queued, played, and failed rows but keeps the active playback row.
