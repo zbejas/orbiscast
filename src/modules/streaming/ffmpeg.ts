@@ -36,6 +36,13 @@ export const KEYFRAME_OPTIONS = [
     `expr:gte(t,n_forced*${KEYFRAME_INTERVAL_SECONDS})`,
 ];
 
+/**
+ * Flushes each NUT packet to the pipe immediately instead of waiting for
+ * FFmpeg's AVIO buffer. `-flush_packets` in the input option list only affects
+ * the input format context, so the output muxer needs its own flag.
+ */
+export const OUTPUT_FLUSH_OPTIONS = ['-flush_packets', '1'];
+
 /** Generic reconnect options understood by FFmpeg's HTTP(S) protocol. */
 const RECONNECT_INPUT_OPTIONS = [
     '-reconnect',

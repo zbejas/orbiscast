@@ -1,9 +1,21 @@
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { AV_NOPTS_VALUE } from 'node-av';
 
 /** Safe bounds for the optional A/V sync pacing offset. */
 export const AV_SYNC_MIN_MS = -5000;
 export const AV_SYNC_MAX_MS = 5000;
+
+/**
+ * Minimum PTS gap that re-anchors pacing instead of sleeping through the gap.
+ * Normal per-frame gaps are tens of milliseconds; a 500ms gap is a visible
+ * freeze if the stream sleeps through it.
+ */
+export const SEEK_JUMP_THRESHOLD_MS = 250;
+
+function isNoPts(pts: number | bigint): boolean {
+    return typeof pts === 'bigint' ? pts === AV_NOPTS_VALUE : pts === Number(AV_NOPTS_VALUE);
+}
 
 /**
  * Clamps an A/V sync offset to the supported range. Non-finite values become 0.
@@ -57,7 +69,6 @@ export abstract class BaseMediaStream extends Writable {
     private ptsValue?: number;
     private startTime?: number;
     private startPts?: number;
-    private syncEnabled = true;
     private syncStreamValue?: BaseMediaStream;
     private generation = 0;
     private pendingWrites = 0;
@@ -145,18 +156,6 @@ export abstract class BaseMediaStream extends Writable {
 
     protected abstract sendFrame(frame: Buffer, frametime: number): Promise<void>;
 
-    private get isAhead(): boolean {
-        const sync = this.syncStreamValue;
-        if (this.pts === undefined || sync?.pts === undefined) return false;
-        return !sync.writableEnded && !sync.destroyed && this.pts - sync.pts > 20;
-    }
-
-    private get isBehind(): boolean {
-        const sync = this.syncStreamValue;
-        if (this.pts === undefined || sync?.pts === undefined) return false;
-        return !sync.writableEnded && !sync.destroyed && this.pts - sync.pts < -20;
-    }
-
     private resetTiming(): void {
         this.startTime = undefined;
         this.startPts = undefined;
@@ -205,6 +204,14 @@ export abstract class BaseMediaStream extends Writable {
                 if (generation !== this.generation) return;
             }
 
+            if (isNoPts(pts)) {
+                // Packets without a presentation timestamp cannot be paced
+                // against the clock. Send them immediately instead of
+                // poisoning the timing anchor.
+                await this.sendFrame(Buffer.from(data), 0);
+                return;
+            }
+
             const frametime = (Number(duration) / timeBase.den) * timeBase.num * 1000;
             if (this.firstFramePending && this.syncOffsetMs > 0) {
                 await sleep(this.syncOffsetMs);
@@ -220,42 +227,33 @@ export abstract class BaseMediaStream extends Writable {
             const sendEnd = performance.now();
             this.firstFramePending = false;
 
+            const previousPts = this.ptsValue;
             this.ptsValue =
                 (Number(pts) / timeBase.den) * timeBase.num * 1000 + this.syncOffsetMs;
+            const jumpThreshold = Math.max(
+                SEEK_JUMP_THRESHOLD_MS,
+                Number.isFinite(frametime) && frametime > 0 ? frametime * 4 : 0
+            );
+            if (
+                previousPts !== undefined &&
+                Math.abs(this.ptsValue - previousPts) > jumpThreshold
+            ) {
+                this.resetTiming();
+            }
             this.emit('pts', this.ptsValue);
 
-            // The wall-clock delay already happened before the first frame.
-            // PTS stays shifted so the sync peer compares content time offset
-            // by the same amount and does not burst or wait at startup.
+            // Each track paces itself against its own monotonic timeline. Never
+            // block video waiting on audio PTS: a stalled or delayed audio track
+            // must not freeze an otherwise-ready video frame.
             this.startTime ??= sendStart;
             this.startPts ??= this.ptsValue;
             const delay = Math.max(
                 0,
                 this.ptsValue - this.startPts + frametime - (sendEnd - this.startTime)
             );
-
-            if (delay === 0) return;
-            if (this.syncEnabled && this.isBehind) {
-                this.resetTiming();
-                return;
+            if (delay > 0) {
+                await sleep(delay);
             }
-            if (this.syncEnabled && this.isAhead) {
-                // A zero or invalid duration must not turn the sync wait into a
-                // tight loop that pins a CPU core.
-                const wait = Number.isFinite(frametime) && frametime > 0 ? frametime : 10;
-                do {
-                    await sleep(wait);
-                } while (
-                    this.syncEnabled &&
-                    !this.paused &&
-                    this.isAhead &&
-                    generation === this.generation
-                );
-                this.resetTiming();
-                return;
-            }
-
-            await sleep(delay);
         } finally {
             frame.free();
         }

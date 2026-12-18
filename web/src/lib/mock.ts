@@ -105,8 +105,8 @@ let settings: SettingsDto = {
     trustedOrigins: [],
     recentVoiceChannels: [],
     stream: {
-        bitrateVideo: 5000,
-        bitrateVideoMax: 7500,
+        bitrateVideo: 3500,
+        bitrateVideoMax: 4500,
         minimizeLatency: true,
         disableTranscode: false,
         defaultStreamTimeout: 10,

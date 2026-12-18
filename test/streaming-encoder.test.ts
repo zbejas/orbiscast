@@ -136,6 +136,15 @@ describe('FFmpeg encoder probe', () => {
     });
 });
 
+describe('defaultSoftwareEncoder', () => {
+    it('uses zerolatency tuning and disables scene-cut IDRs for libx264', () => {
+        const settings = defaultSoftwareEncoder()(1000, 1500).H264;
+        expect(settings?.name).toBe('libx264');
+        expect(settings?.options).toContain('-tune zerolatency');
+        expect(settings?.options).toContain('scenecut=0');
+    });
+});
+
 describe('resolveVideoEncoder', () => {
     it('auto prefers libx264 over hardware', async () => {
         const logger = silentLogger();

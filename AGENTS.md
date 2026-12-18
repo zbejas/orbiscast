@@ -14,9 +14,9 @@ It uses a **bot token** for slash commands and a **user (self-bot) token** for t
 ## Tech stack
 
 - **Language:** TypeScript, compiled to **CommonJS** for the server (`tsconfig.json`). The WebUI is ESM and built with Vite.
-- **Runtime:** Node.js >= 22.12. Better Auth 1.7.x is ESM-only and relies on `require(esm)`.
+- **Runtime:** Node.js >= 22.22. Better Auth 1.7.x is ESM-only and relies on `require(esm)`.
 - **Bot client:** `discord.js` v14.
-- **Streaming:** `@dank074/discord-video-stream` v7 and its peer `@lng2004/discord.js-selfbot-v13`.
+- **Streaming:** `@dank074/discord-video-stream` v7, its peer `@lng2004/discord.js-selfbot-v13`, `node-av` 6.2.0, and `@lng2004/node-datachannel` 0.33.2-20260921 (node-datachannel is forced via `package.json` override for RTX; node-av stays within the streaming library's `^6.1.1` range).
 - **HTTP:** Express 5, Helmet, compression, Zod.
 - **Database:** SQLite with Drizzle ORM and `better-sqlite3`. Migrations live in `drizzle/`.
 - **WebUI:** React 19, Vite 8, Tailwind CSS 4, React Router 8, TanStack Query 5.
@@ -26,7 +26,7 @@ It uses a **bot token** for slash commands and a **user (self-bot) token** for t
 
 ## Requirements
 
-- Node.js >= 22.12
+- Node.js >= 22.22
 - FFmpeg on `PATH`, built with **libzmq** for the `azmq` audio filter. Debian's `ffmpeg` package has it. Static builds bundled with `node-av` do not.
 - Docker base image must be glibc-based and recent. `node:22-trixie-slim` is used because `node-datachannel` needs GLIBC 2.38+.
 - At least one IPTV M3U playlist for IPTV, and a Plex, Jellyfin, or Emby server for on-demand playback.
@@ -217,10 +217,11 @@ iptv | media -> idle on stop, natural end, or queue end
 
 ## Streaming library
 
-- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer, contains frame-preparation errors, and floors the WebRTC video pacer at 2.5x the configured maximum bitrate. The pacer floor stops keyframe bursts from collapsing during low-motion scenes. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
-- Do not use the library's `demux`. Its node-av packet thread busy-spins on `setImmediate` when its queue fills, and a stopped stream that only destroys the output pipe leaves that loop running forever. `streaming/demux-stream.ts` reads the format context directly, waits on pipe drain events, and closes the demuxer during stop and source swaps. IPTV, placeholder, and media playback all use `PersistentStream`.
+- `streaming/library-fixes.ts` patches the signed Exp-Golomb writer, contains frame-preparation errors, floors the WebRTC video pacer at 2.5x the configured maximum bitrate, and wires Discord's RTX SSRC into the video track before `setPacketizer` runs the upstream RTX fix. The pacer floor stops keyframe bursts from collapsing during low-motion scenes; the RTX SSRC makes NACK retransmissions use RFC 4588 RTX. Both the CommonJS require copies and the ESM dynamic import copies are patched because `tsx` loads separate module instances. `applyLibraryFixes()` runs once and is awaited before IPTV or media playback starts.
+- Do not use the library's `demux`. Its node-av packet thread busy-spins on `setImmediate` when its queue fills, and a stopped stream that only destroys the output pipe leaves that loop running forever. `streaming/demux-stream.ts` reads the format context directly with `skipStreamInfo: true` so the initial keyframe and SPS/PPS are not discarded by probing, waits on pipe drain events, and closes the demuxer during stop and source swaps. IPTV, placeholder, and media playback all use `PersistentStream`. Its pipe high-water mark is 16 packets, the H.264/H.265 chain removes AUD units with `filter_units` and dumps parameter sets on keyframes, and the frame rate comes from `avGuessFrameRate`.
 - Do not use the library's `minimizeLatency` option. It passes `-flags lowdelay`, which FFmpeg rejects. Live IPTV uses the valid `low_delay` options from `streaming/ffmpeg.ts` as `customInputOptions` instead. The legacy `settings.stream.minimizeLatency` switch applies those valid options only when the IPTV profile is `default`; an explicit profile wins. On-demand media never receives the legacy low-latency flags.
-- Do not use the library's one-second forced keyframe interval. `KEYFRAME_OPTIONS` in `streaming/ffmpeg.ts` overrides it with two seconds. At 1080p a one-second keyframe is large enough to arrive as a visible stall while audio continues.
+- Do not use the library's one-second forced keyframe interval. `KEYFRAME_OPTIONS` in `streaming/ffmpeg.ts` overrides it with two seconds. At 1080p a one-second keyframe is large enough to arrive as a visible stall while audio continues. `defaultSoftwareEncoder` uses `veryfast` with `tune zerolatency` and `scenecut=0` for libx264 so extra scene-cut IDRs do not spike high-motion scenes. Every NUT output also gets `-flush_packets 1` (`OUTPUT_FLUSH_OPTIONS`) so frames reach the demuxer immediately.
+- IPTV playback is capped to 1080p with `buildScaleFilter` before encoding, like on-demand playback. `streaming/media-stream.ts` sends `AV_NOPTS_VALUE` packets immediately, re-anchors pacing after PTS jumps over 250ms or four frame durations, and paces audio and video independently. Never block video waiting on the audio PTS; that produced half-second freezes when the audio timestamp stalled while audio kept playing.
 - `FFMPEG_PROFILES` in `src/shared/types.ts` defines `default`, `smooth`, `low-latency`, `quality`, `iptv-resilience`, and `recommended`. `settings.stream.ffmpegProfile` applies to IPTV and `ffmpegMediaProfile` applies to on-demand media. `resolveFfmpegProfileOptions` uses separate live and media-safe option lists. No profile uses `-af`, `-filter:a`, `-re`, or live low-latency flags for media input. `filterFfmpegOptionsForUrl` strips HTTP-only reconnect options from non-HTTP inputs such as the local placeholder file.
 - `streaming/encoder.ts` resolves the H.264 encoder. `ORBISCAST_VIDEO_ENCODER` accepts `auto`, `software`, `nvenc`, or `vaapi`; unknown values warn and fall back to `auto`. `auto` prefers software `libx264`, then `libopenh264`, and only uses hardware if no software encoder is reported. Explicit NVENC or VAAPI runs a tiny probe and falls back to software with a warning when unavailable. Probes are bounded and cached; no FFmpeg process starts at import time. `disableTranscode` uses the default software encoder without probing.
 - `ORBISCAST_VAAPI_DEVICE` defaults to `/dev/dri/renderD128`. `ORBISCAST_AV_SYNC_MS` is clamped to `-5000` to `5000` and applied as audio pacing offset via `media-stream.ts`; positive values delay audio, negative values make audio lead. It does not alter FFmpeg audio filters.
@@ -306,9 +307,9 @@ No required variables. `PORT` is optional. `ORBISCAST_VIDEO_ENCODER` accepts `au
 - **Jellyfin and Emby seek:** Segment requests reject `StartTimeTicks`; the proxy strips it. Keep that behavior.
 - **Hardware encoder fallback:** NVENC and VAAPI are only used when explicitly selected or when no software encoder is reported. A failed probe logs a warning and falls back to software; check FFmpeg encoders and the VAAPI device path before expecting hardware.
 - **Embed images need a public URL:** Discord embeds omit images when `settings.ui.publicUrl` is unset, empty, or invalid, or when `/embed/assets` is not reachable from Discord.
-- **`node-av` / `node-datachannel`:** Native bindings need a recent glibc. Alpine and `bookworm` fail. Use `node:22-trixie-slim`.
+- **`node-av` / `node-datachannel`:** Native bindings need a recent glibc. Alpine and `bookworm` fail. Use `node:22-trixie-slim`. `package.json` overrides `@lng2004/node-datachannel` to `0.33.2-20260921` for the RTX patch; `node-av` stays at `6.2.0` inside `discord-video-stream` 7.0.0's `^6.1.1` range. Keep Node >=22.22. OrbisCast uses system `ffmpeg`.
 - **`tsx` and `unicorn-magic`:** `package.json` overrides `unicorn-magic` to `^0.4.1` because the older conditional exports are import-only. Keep the override until `npm-run-path` updates.
-- **`npm audit`:** Reports transitive issues in `ip` through `werift` and `node-av`. There is no non-breaking fix upstream. Do not run `npm audit fix --force`.
+- **`npm audit`:** Reports transitive issues in development tooling (`drizzle-kit`/`esbuild`), `sharp`, `undici`, and `ws`. There is no non-breaking fix upstream. Do not run `npm audit fix --force`.
 - **Self-bot ToS:** Using a user token for streaming violates Discord's Terms of Service. The product keeps the caution visible.
 
 ## Docs and routing

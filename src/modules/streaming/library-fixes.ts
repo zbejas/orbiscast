@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { getLogger } from '../../utils/logger';
 import { clampReconnectDelayOptions } from './ffmpeg';
 
@@ -57,9 +58,15 @@ export function signedExpGolombCodeNum(value: number): number {
  * - The video pacer is floored at a multiple of the configured maximum
  *   bitrate. The library's short-window estimate collapses on low-motion
  *   scenes and then stalls the next keyframe behind a slow packet queue.
+ * - The RTX SSRC returned by Discord is never wired into the video track, so
+ *   NACK retransmissions do not use RFC 4588 RTX. The patch adds it before the
+ *   packetizer is created, matching upstream's RTX fix.
  *
  * The library's dist modules are patched in place so its own imports see the
- * changes. Safe to call repeatedly; failures are logged, never thrown.
+ * changes. Both the CommonJS `require` copy and the ESM dynamic import copy
+ * are patched because `tsx` (`npm start`, `npm run dev`) loads separate module
+ * instances for each while plain Node (`node dist/index.js`) shares one.
+ * Safe to call repeatedly; failures are logged, never thrown.
  *
  * @returns Promise that settles when the patches are applied or skipped
  */
@@ -69,40 +76,48 @@ export function applyLibraryFixes(): Promise<void> {
             const requireFromProject = createRequire(join(process.cwd(), 'package.json'));
             const entry = requireFromProject.resolve('@dank074/discord-video-stream');
             const distDir = dirname(entry);
-            const writerModule = requireFromProject(
-                join(distDir, 'client', 'processing', 'AnnexBBitstreamReaderWriter.js')
-            ) as any;
-            const proto = writerModule.AnnexBBitstreamWriter?.prototype;
-            if (
-                !proto ||
-                typeof proto.writeSignedExpGolomb !== 'function' ||
-                typeof proto.writeUnsignedExpGolomb !== 'function'
-            ) {
+            const writerPath = join(
+                distDir,
+                'client',
+                'processing',
+                'AnnexBBitstreamReaderWriter.js'
+            );
+            const wrapperPath = join(distDir, 'client', 'voice', 'WebRtcWrapper.js');
+            const ffmpegPath = requireFromProject.resolve('fluent-ffmpeg-simplified');
+
+            const modules: Array<Record<string, any>> = [
+                requireFromProject(writerPath),
+                requireFromProject(wrapperPath),
+                requireFromProject(ffmpegPath),
+            ];
+
+            for (const path of [writerPath, wrapperPath, ffmpegPath]) {
+                try {
+                    modules.push(await import(pathToFileURL(path).href));
+                } catch (error) {
+                    logger.warn(`Could not load ESM streaming module ${path}: ${error}`);
+                }
+            }
+
+            let writerPatched = false;
+            let rtxPatched = false;
+            let guardPatched = false;
+            for (const module of modules) {
+                writerPatched = patchSignedExpGolomb(module) || writerPatched;
+                guardPatched = guardVideoFrames(module) || guardPatched;
+                rtxPatched = patchRtxSupport(module) || rtxPatched;
+                patchFfmpegInputOptions(module);
+            }
+            if (!writerPatched) {
                 logger.warn('discord-video-stream layout changed; signed Exp-Golomb fix not applied');
-                return;
             }
-
-            guardVideoFrames(requireFromProject, distDir);
-            patchFfmpegInputOptions(requireFromProject);
-
-            let buggy = false;
-            try {
-                new writerModule.AnnexBBitstreamWriter().writeSignedExpGolomb(0);
-            } catch {
-                buggy = true;
+            if (!guardPatched) {
+                logger.warn('discord-video-stream layout changed; video frame guard not applied');
             }
-            if (!buggy) {
-                logger.debug('discord-video-stream already handles se(0); no patch needed');
-                return;
+            if (!rtxPatched) {
+                logger.warn('discord-video-stream layout changed; RTX SSRC patch not applied');
             }
-
-            proto.writeSignedExpGolomb = function (
-                this: { writeUnsignedExpGolomb(value: number): void },
-                value: number
-            ) {
-                this.writeUnsignedExpGolomb(signedExpGolombCodeNum(value));
-            };
-            logger.debug('Patched discord-video-stream signed Exp-Golomb writer');
+            logger.debug('Applied discord-video-stream runtime fixes');
         } catch (error) {
             logger.warn(`Could not apply discord-video-stream fixes: ${error}`);
         }
@@ -111,17 +126,46 @@ export function applyLibraryFixes(): Promise<void> {
 }
 
 /**
+ * Replaces the library's signed Exp-Golomb writer with the spec mapping so
+ * `se(0)` does not throw. Returns true when the module has the writer layout.
+ *
+ * @param module - Loaded streaming library module
+ */
+function patchSignedExpGolomb(module: Record<string, any>): boolean {
+    try {
+        const proto = module.AnnexBBitstreamWriter?.prototype;
+        if (
+            !proto ||
+            typeof proto.writeSignedExpGolomb !== 'function' ||
+            typeof proto.writeUnsignedExpGolomb !== 'function'
+        ) {
+            return false;
+        }
+        if (proto.writeSignedExpGolomb.__orbiscastFixed) return true;
+        const patched = function (
+            this: { writeUnsignedExpGolomb(value: number): void },
+            value: number
+        ) {
+            this.writeUnsignedExpGolomb(signedExpGolombCodeNum(value));
+        };
+        (patched as any).__orbiscastFixed = true;
+        proto.writeSignedExpGolomb = patched;
+        return true;
+    } catch (error) {
+        logger.warn(`Could not patch signed Exp-Golomb writer: ${error}`);
+        return false;
+    }
+}
+
+/**
  * Clamps the streaming library's appended reconnect delay so profile values
  * are not overridden by its 4294 second default. Patching the FFmpeg command
  * builder keeps the library's own command construction intact.
  *
- * @param requireFromProject - Require bound to the project root
+ * @param module - Loaded fluent-ffmpeg module
  */
-function patchFfmpegInputOptions(requireFromProject: NodeRequire): void {
+function patchFfmpegInputOptions(module: Record<string, any>): void {
     try {
-        const module = requireFromProject('fluent-ffmpeg-simplified') as {
-            FFmpegCommand?: { prototype?: { inputOptions?: unknown } };
-        };
         const proto = module.FFmpegCommand?.prototype;
         if (
             !proto ||
@@ -151,16 +195,15 @@ function patchFfmpegInputOptions(requireFromProject: NodeRequire): void {
  * Wraps `WebRtcConnWrapper.sendVideoFrame` so a frame the library cannot
  * process is dropped and logged instead of crashing the process.
  *
- * @param requireFromProject - Require bound to the project root
- * @param distDir - The streaming library's dist directory
+ * @param module - Loaded streaming library module
  */
-function guardVideoFrames(requireFromProject: NodeRequire, distDir: string): void {
+function guardVideoFrames(module: Record<string, any>): boolean {
     try {
-        const wrapper = requireFromProject(join(distDir, 'client', 'voice', 'WebRtcWrapper.js')) as any;
-        const proto = wrapper.WebRtcConnWrapper?.prototype;
-        if (!proto || typeof proto.sendVideoFrame !== 'function' || proto.sendVideoFrame.__orbiscastGuarded) {
-            return;
+        const proto = module.WebRtcConnWrapper?.prototype;
+        if (!proto || typeof proto.sendVideoFrame !== 'function') {
+            return false;
         }
+        if (proto.sendVideoFrame.__orbiscastGuarded) return true;
         const original = proto.sendVideoFrame;
         let failures = 0;
         const guarded = function (this: unknown, ...args: unknown[]) {
@@ -179,8 +222,48 @@ function guardVideoFrames(requireFromProject: NodeRequire, distDir: string): voi
         };
         (guarded as any).__orbiscastGuarded = true;
         proto.sendVideoFrame = guarded;
+        return true;
     } catch (error) {
         logger.warn(`Could not guard discord-video-stream video frames: ${error}`);
+        return false;
+    }
+}
+
+/**
+ * Adds the Discord RTX SSRC to the video track description before the video
+ * packetizer is created. `@lng2004/node-datachannel` 0.33.2-20260921 exposes
+ * `addRtxSSRC`; older builds skip the call so the stream still starts.
+ *
+ * @param module - Loaded streaming library module
+ */
+function patchRtxSupport(module: Record<string, any>): boolean {
+    try {
+        const proto = module.WebRtcConnWrapper?.prototype;
+        if (!proto || typeof proto.setPacketizer !== 'function') {
+            return false;
+        }
+        if (proto.setPacketizer.__orbiscastRtxPatched) return true;
+        const original = proto.setPacketizer;
+        const patched = function (this: any, ...args: unknown[]) {
+            const params = this?.mediaConnection?.webRtcParams;
+            const videoDef = this?._videoDef;
+            if (
+                params &&
+                videoDef &&
+                typeof videoDef.addRtxSSRC === 'function' &&
+                typeof params.videoSsrc === 'number' &&
+                typeof params.rtxSsrc === 'number'
+            ) {
+                videoDef.addRtxSSRC(params.videoSsrc, params.rtxSsrc);
+            }
+            return original.apply(this, args);
+        };
+        (patched as any).__orbiscastRtxPatched = true;
+        proto.setPacketizer = patched;
+        return true;
+    } catch (error) {
+        logger.warn(`Could not patch RTX support: ${error}`);
+        return false;
     }
 }
 

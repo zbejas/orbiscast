@@ -31,7 +31,8 @@ describe('settings service', () => {
         expect(publicSettings.auth.enabled).toBe(false);
         expect(settings.getPlexConfig().channelName).toBe('Plex');
         expect(settings.getPlexConfig().defaultQuality).toBe('1080p-8');
-        expect(publicSettings.stream.bitrateVideo).toBe(5000);
+        expect(publicSettings.stream.bitrateVideo).toBe(3500);
+        expect(publicSettings.stream.bitrateVideoMax).toBe(4500);
         expect(publicSettings.stream.ffmpegProfile).toBe('default');
         expect(publicSettings.stream.ffmpegMediaProfile).toBe('default');
         expect(publicSettings.playback).toEqual({

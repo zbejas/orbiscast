@@ -45,8 +45,8 @@ let streamAloneTime = 0;
 let settings: StreamSettings = {
     minimizeLatency: true,
     disableTranscode: false,
-    bitrateVideo: 5000,
-    bitrateVideoMax: 7500,
+    bitrateVideo: 3500,
+    bitrateVideoMax: 4500,
     defaultStreamTimeout: 10,
     ffmpegProfile: 'default',
     ffmpegMediaProfile: 'default',
@@ -589,6 +589,10 @@ export async function startStreaming(
             inputOptions,
             outputOptions: profileOptions.outputOptions,
             headers: options.headers ?? {},
+            // Discord does not need more than 1080p, and an uncapped 4K IPTV
+            // source overloads the software encoder and collapses quality.
+            maxHeight: 1080,
+            scaleFilter: buildScaleFilter(1080),
             avSyncMs: getAvSyncOffsetMs(process.env),
         });
     } catch (error) {

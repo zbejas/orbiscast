@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream';
 import { Encoders, prepareStream, Streamer } from '@dank074/discord-video-stream';
 import { AudioStream, VideoStream } from './media-stream';
 import { demuxStream, type DemuxedMedia } from './demux-stream';
-import { appendFfmpegLine, KEYFRAME_OPTIONS } from './ffmpeg';
+import { appendFfmpegLine, KEYFRAME_OPTIONS, OUTPUT_FLUSH_OPTIONS } from './ffmpeg';
 import { getLogger } from '../../utils/logger';
 import { redactSecrets } from '../../utils/redact';
 import type { StreamResult } from './index';
@@ -261,6 +261,7 @@ export class PersistentStream {
                         ? ['-vf', this.options.scaleFilter]
                         : []),
                     ...(this.options.outputOptions ?? []),
+                    ...OUTPUT_FLUSH_OPTIONS,
                     ...KEYFRAME_OPTIONS,
                 ],
             },

@@ -23,8 +23,10 @@ const ffmpegProfileSchema = z.preprocess(
 );
 
 const streamSchema = z.object({
-    bitrateVideo: z.number().int().min(500).max(50_000).default(5000),
-    bitrateVideoMax: z.number().int().min(500).max(50_000).default(7500),
+    // Discord holds non-Nitro streams near 4 Mbps total. Defaults stay below
+    // that ceiling so high-motion scenes do not overrun the receiver buffer.
+    bitrateVideo: z.number().int().min(500).max(50_000).default(3500),
+    bitrateVideoMax: z.number().int().min(500).max(50_000).default(4500),
     /**
      * Legacy switch kept for backward compatibility. The streaming pipeline
      * applies low-latency input options for it only when ffmpegProfile is
